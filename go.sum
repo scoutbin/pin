@@ -1,2 +1,4 @@
-github.com/scoutbin/spine v0.0.0-20261115091258-aa24802a6f9f h1:BUxAw9J/WqnePYXYaOLVztAB0FeOF0ntQ4M3bAmgi9c=
-github.com/scoutbin/spine v0.0.0-20261115091258-aa24802a6f9f/go.mod h1:clwDUXhrICTjtTFvKiIbSSehTlhzRtWeaI9MYVIM7Zc=
+github.com/scoutbin/spine v0.0.0-20261127214254-90ba8e16a085 h1:rYAp//DKl84Ljv4VJUzYrLMct35/CxYmDtxzdhRdjZw=
+github.com/scoutbin/spine v0.0.0-20261127214254-90ba8e16a085/go.mod h1:C40bIi7xobtD6+6+qj1dKaVoCblOQqUIY/COWKs72vw=
+golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
+golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
