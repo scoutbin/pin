@@ -1,8 +1,43 @@
 # pin
 
-pin records what a command and its process tree do on the system: outbound and inbound network connections, file access and started programs. The record is a plain-text `pin.lock` that you commit. Later runs are held to it, so a change in behaviour shows up in a diff and can be reviewed, the same way a dependency lockfile shows version changes.
+pin wraps a command such as `npm ci` and records what it and its child processes do: network connects, file writes, reads of sensitive files and started programs. The record is a plain-text `pin.lock` that you commit. Later runs are checked against it, so a change in behaviour shows up in a pull request diff, attributed to the npm or pnpm package that caused it. It is built on [spine](https://github.com/scoutbin/spine).
 
-Status: early development. The binary currently has only the built-in commands from spine. Recording and enforcing behaviour are planned, not implemented.
+What pin does:
+
+- Records, audits and enforces the behaviour of one command and everything it spawns.
+- Runs unprivileged. No root and no added capabilities.
+- Never changes the lock in audit or enforce. The lock changes only through `pin record` and `pin approve`.
+
+What pin does not do:
+
+- It is not a security boundary. Privileged code, code that escapes the process tree and code that races pin's checks are out of scope.
+- It checks behaviour, not content. It cannot tell that an allowed host serves different data or that an allowed file holds different contents.
+- It does not record inbound connections, general file reads, command-line arguments or payloads.
+- Behaviour never seen during `pin record` is not in the lock, so an incomplete lock causes false findings.
+
+Wrapping commands run on Linux only (amd64 and arm64). On other systems they exit 125. They need Linux 5.14 or newer and work without root. `pin enforce` also needs Landlock ABI 4, which means Linux 6.7 or newer.
+
+[SPEC.md](SPEC.md) has the lock format and the full list of guarantees and non-guarantees.
+
+## Quick start
+
+```sh
+pin record npm ci          # run the command, write pin.lock
+git add pin.lock           # commit it and review it like code
+pin audit npm ci           # report behaviour that is not in the lock
+pin approve pin-report.json --all   # after an audit with --report pin-report.json
+pin enforce npm ci         # block behaviour that is not in the lock
+```
+
+`pin record` merges into an existing lock and only adds entries. Re-recording unchanged behaviour gives a byte-identical file. Use one lock per command, for example `--lock pin.install.lock` and `--lock pin.test.lock`.
+
+To approve findings, audit with a report, then select findings from it:
+
+```sh
+pin audit --report pin-report.json npm ci
+pin approve pin-report.json --package esbuild
+pin approve pin-report.json --finding <id> --include-sensitive
+```
 
 ## Install
 
@@ -29,16 +64,103 @@ Installer variables:
 | `PIN_GITHUB_TOKEN`      | Token for the release lookup. Not sent with downloads.                                                           |
 | `PIN_DOWNLOAD_BASE_URL` | install.sh only. Mirror for release assets. Requires `PIN_VERSION`, and must start with `https://` or `file://`. |
 
-## GitHub Action
+## Commands
 
-The action installs the pin binary on the runner and adds it to PATH. It does not run commands under pin yet.
+```sh
+pin record|audit|enforce [flags] [--] <command...>
+pin approve <report> [flags]
+```
+
+| Command       | What it does                                                                                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pin record`  | Runs the command and merges its behaviour into the lock. Add-only.                                                                                                                  |
+| `pin audit`   | Runs the command and reports behaviour that is not in the lock. Never blocks.                                                                                                       |
+| `pin enforce` | Runs the command and blocks behaviour that is not in the lock.                                                                                                                      |
+| `pin approve` | Adds selected findings from a report to the lock. Runs nothing.                                                                                                                     |
+| `pin version` | Version, commit, build time, OS and architecture.                                                                                                                                   |
+| `pin info`    | Executable path, install channel and version.                                                                                                                                       |
+| `pin check`   | Compares the build with the newest release on its track. Reads `GITHUB_TOKEN`.                                                                                                      |
+| `pin upgrade` | Linux and macOS. Replaces an install.sh install in place, accepts `--version <tag>`. For npm and Homebrew installs it prints the command to run. On Windows, run install.ps1 again. |
+
+pin flags go before the command. The first word that is not a flag starts the command, and every later word is passed to it unchanged, including `-h` and `--`. `pin audit curl -h` runs `curl -h`. `--` before the command is optional. pin cannot attach to a running process.
+
+Flags:
+
+| Flag                  | Applies to                      | Meaning                                                                                           |
+| --------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `--lock <path>`       | record, audit, enforce, approve | Lock file. Default `pin.lock`. Its directory is the workspace, and lock paths are relative to it. |
+| `--report <file>`     | record, audit, enforce          | Write the JSON report to this file.                                                               |
+| `--prune`             | record                          | Remove entries of packages that are no longer installed. Nothing else is ever removed.            |
+| `--fail-on-findings`  | audit                           | Exit 78 on findings and 79 on an incomplete run.                                                  |
+| `--all`               | approve                         | Select every finding.                                                                             |
+| `--package <names>`   | approve                         | Select the findings of these packages, comma-separated.                                           |
+| `--finding <ids>`     | approve                         | Select these finding ids, comma-separated.                                                        |
+| `--include-sensitive` | approve                         | Allow sensitive findings to be added.                                                             |
+
+Global flags: `--json`, `--no-color` (also set by `NO_COLOR`), `--version`, `-h` and `--help`.
+
+pin writes nothing to stdout while it wraps a command. Its own output goes to stderr.
+
+Behaviour to know:
+
+- `audit` and `enforce` exit 125 before launching when the lock is missing or invalid, and name `pin record` as the next command.
+- `enforce` also exits 125 before launching when the lock does not list all of network, process and file in its `observed` header.
+- `record` writes nothing when the command fails, the run is interrupted, events are lost, a category is not observed or leftover processes had to be killed. pin exits with the command's code and says the lock was not written.
+- `record` reports entries of packages that are no longer installed as stale. `--prune` removes them.
+- `approve` with no selection on a terminal lists each finding and asks. With no terminal, or with `--json`, it lists the findings, adds nothing and exits 2.
+- `approve` skips findings the lock already covers.
+- Sensitive entries are marked with a leading `! ` in the lock. `approve` adds them only with `--include-sensitive`.
+
+### Outcomes and exit codes
+
+A run has one outcome: `clean`, `findings` (audit), `blocked` (enforce), `incomplete` (coverage was not full) or `error`.
+
+| Code               | Meaning                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| command's own code | The command ran and no code below applies. A command killed by signal N exits `128+N`.                                           |
+| `0`                | `pin approve` succeeded. `pin version`, `info`, `check` and `upgrade` succeeded.                                                 |
+| `1`                | `pin check` found a newer release.                                                                                               |
+| `2`                | Usage error, or `approve` could not proceed: no selection, unknown id or package, or a rejected report.                          |
+| `77`               | `enforce` blocked at least one action.                                                                                           |
+| `78`               | `audit --fail-on-findings` found behaviour outside the lock.                                                                     |
+| `79`               | `audit --fail-on-findings` ran with incomplete coverage.                                                                         |
+| `125`              | pin failed: unsupported platform, missing or invalid lock, Landlock unavailable for `enforce`, or a lock or report write failed. |
+| `126` / `127`      | The command is not executable / was not found.                                                                                   |
+
+Gate on the exit code. A wrapped command can forge terminal output, the job summary and the report file, but not pin's exit code.
+
+## Dockerfile
+
+Install pin in the image and prefix the step you want to watch. Copy `pin.lock` in with the sources.
+
+```dockerfile
+RUN curl -fsSL https://raw.githubusercontent.com/scoutbin/pin/main/install.sh | PIN_INSTALL_DIR=/usr/local/bin PIN_NO_MODIFY_PATH=1 sh
+COPY package.json package-lock.json pin.lock ./
+RUN pin audit --fail-on-findings npm ci
+```
+
+pin needs no root and no added capabilities, so the step works in `docker build` and under Docker's default seccomp profile. To write a lock from a container, run `pin record` with the project directory mounted and commit the result.
+
+## GitHub Actions
+
+There is no separate run action. The install action puts pin on PATH, and you run pin as a step.
 
 ```yaml
 - uses: scoutbin/pin@v0.0.1
   with:
     version: v0.0.1
-- run: pin version
+- run: pin audit --fail-on-findings --report pin-report.json npm ci
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: pin-report
+    path: pin-report.json
 ```
+
+- When `GITHUB_STEP_SUMMARY` is set, pin appends a markdown summary to it, sensitive findings first.
+- Start with `audit`. Switch to `enforce` once the lock is stable.
+- To approve new behaviour without running untrusted code locally, download the report artifact, run `pin approve` on it and commit the lock. Reviewers read the lock diff.
+- pin never commits or pushes.
 
 The ref after `@` selects the action code, not the installed version. If you leave out `version`, the action installs the newest release on `track`, whatever the ref is. You can use a full commit SHA as the ref instead of the tag.
 
@@ -51,34 +173,13 @@ Inputs:
 
 Outputs: `version` and `path`.
 
-## Commands
+## AI agents and automation
 
-Available today:
-
-- `pin version`: version, commit, build time, OS and architecture.
-- `pin info`: executable path, install channel and version.
-- `pin check`: compares the build with the newest release on its track. Exits 1 when a newer release exists. Reads `GITHUB_TOKEN`.
-- `pin upgrade`: runs on Linux and macOS. For install.sh installs, replaces the binary in place. Accepts `--version <tag>`. For npm and Homebrew installs, it prints the command to run. On Windows, run install.ps1 again instead.
-
-Global flags: `--json`, `--no-color` (also set by `NO_COLOR`), `--version`, `-h` and `--help`.
-
-Exit codes: `0` success, `1` update available (from `check`), `2` any other error.
-
-Planned. None of these work yet:
-
-| Command                 | Intended behaviour                                                                                  |
-| ----------------------- | --------------------------------------------------------------------------------------------------- |
-| `pin record <command>`  | Run the command, watch it, and write or update `pin.lock`. The only command that writes the lock.   |
-| `pin run <command>`     | Run and watch the command. Mode is `--audit` (alias `--monitor`) or `--enforce`. Defaults to audit. |
-| `pin audit <command>`   | Shorthand for `pin run --audit <command>`.                                                          |
-| `pin enforce <command>` | Shorthand for `pin run --enforce <command>`.                                                        |
-
-Planned modes:
-
-- Audit: log findings that are not in `pin.lock`. Never block.
-- Enforce: block actions that are not in `pin.lock`, and exit non-zero if anything was blocked.
-
-pin will not be a full security boundary, and it will not check file contents.
+- Gate on the exit code and read the report file. Do not parse terminal text.
+- `--json` makes pin write exactly one JSON object to stderr when a wrapping command ends. stdout is untouched, so the wrapped command's stdout stays clean. `pin approve --json` writes its single result object (`pin-approve/0`) to stdout instead.
+- The report schema is `pin-report/0` and is experimental. It holds `mode`, `lock`, `outcome`, `reasons`, `exit_code`, `findings` and, when relevant, `next`, `added`, `stale` and `notes`. Each finding has `id`, `line`, `category`, `sensitive`, `package`, `phase`, `chain` and `approve`, a ready `pin approve` command for that finding. Findings list sensitive ones first.
+- Every error ends with a `run:` line holding the next command to run, also in the report as `next`.
+- `pin approve` never runs anything. It treats the report as untrusted input, rejects it on any invalid finding, recomputes sensitivity itself and writes only to the lock named by `--lock`. Sensitive findings need `--include-sensitive`, even with `--all`.
 
 ## Feedback
 
@@ -87,3 +188,7 @@ Report bugs and request features in [GitHub Issues](https://github.com/scoutbin/
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Development
+
+`scripts/build.sh` builds `bin/pin` for the current system. Set `GOOS` and `GOARCH` to cross-compile, for example `GOOS=linux scripts/build.sh` gives `bin/pin-linux-<arch>`. On a host that cannot run the engine, such as macOS, `scripts/pin-docker.sh` runs pin from the checkout in a Linux container with the current directory mounted, for example `scripts/pin-docker.sh audit -- npm ci`. `scripts/test-linux.sh` runs the engine tests in Docker, unprivileged, with both `docker run` and `docker build`. `scripts/test-e2e.sh` runs record, audit, approve and enforce against a real `npm ci` of `test/e2e/fixture` in a Docker container and needs internet access.
