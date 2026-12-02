@@ -166,30 +166,6 @@ func lookPath(name string, env []string, dir string) (string, error) {
 	return "", fmt.Errorf("%w: %s", ErrNotFound, name)
 }
 
-func exitCode(ps *os.ProcessState) int {
-	if ws, ok := ps.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-		return 128 + int(ws.Signal())
-	}
-	return ps.ExitCode()
-}
-
-func forwardSignals(ctx context.Context, sigs <-chan os.Signal, pid int, interrupted *atomic.Bool, stop <-chan struct{}) {
-	done := ctx.Done()
-	for {
-		select {
-		case sig := <-sigs:
-			interrupted.Store(true)
-			unix.Kill(pid, sig.(syscall.Signal))
-		case <-done:
-			interrupted.Store(true)
-			unix.Kill(pid, syscall.SIGTERM)
-			done = nil
-		case <-stop:
-			return
-		}
-	}
-}
-
 // markers are files whose sandboxed read tells the reader that the stream has
 // reached a point in time. The directory name is random, so the command
 // cannot forge them without knowing the run's temporary path.
