@@ -26,4 +26,4 @@ exec docker run --rm -i ${tty[@]+"${tty[@]}"} \
   -e HOME=/tmp/home -e NO_COLOR -e GITHUB_STEP_SUMMARY \
   -v "$root/$bin:/usr/local/bin/pin:ro" \
   -v "$PWD:$PWD" -w "$PWD" \
-  "${PIN_DOCKER_IMAGE:-node:22}" pin "$@"
+  "${PIN_DOCKER_IMAGE:-node:22}" sh -c 'mkdir -p "$HOME" && exec pin "$@"' pin "$@"
