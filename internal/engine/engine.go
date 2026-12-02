@@ -37,6 +37,9 @@ type Config struct {
 	Check func(event.Event) bool
 	// Bound, when non-nil, is applied as a Landlock ruleset before the command starts.
 	Bound *Bound
+	// SensitiveFiles are held file targets whose reads are reported by an
+	// engine that cannot see every read.
+	SensitiveFiles []string
 	// Resolvers are the DNS servers whose queries feed hostname learning and
 	// are not reported. Nil reads the nameserver lines of /etc/resolv.conf.
 	Resolvers []netip.AddrPort

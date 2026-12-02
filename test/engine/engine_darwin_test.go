@@ -39,10 +39,11 @@ func execute(t *testing.T, argv []string, dir, home string) (engine.Result, []ev
 	t.Helper()
 	var events []event.Event
 	res, err := engine.Run(context.Background(), engine.Config{
-		Argv:    argv,
-		Dir:     dir,
-		Env:     []string{"PATH=/usr/bin:/bin", "HOME=" + home, "WORK=" + dir},
-		OnEvent: func(ev event.Event) { events = append(events, ev) },
+		Argv:           argv,
+		Dir:            dir,
+		Env:            []string{"PATH=/usr/bin:/bin", "HOME=" + home, "WORK=" + dir},
+		OnEvent:        func(ev event.Event) { events = append(events, ev) },
+		SensitiveFiles: []string{"~/.ssh/**"},
 	})
 	return res, events, err
 }

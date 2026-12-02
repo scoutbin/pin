@@ -18,7 +18,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/scoutbin/pin/internal/event"
-	"github.com/scoutbin/pin/internal/lock"
 )
 
 const (
@@ -52,7 +51,7 @@ func Run(ctx context.Context, c Config) (Result, error) {
 		return res, err
 	}
 	home, workdir := homeAndWorkdir(c)
-	regexes, err := sensitiveRegexes(lock.SensitiveFileTargets(), home, workdir)
+	regexes, err := sensitiveRegexes(c.SensitiveFiles, home, workdir)
 	if err != nil {
 		return res, err
 	}

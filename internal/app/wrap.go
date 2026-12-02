@@ -97,7 +97,7 @@ func (s *session) run() error {
 	if failed := s.load(lockAbs); failed != nil {
 		return failed
 	}
-	cfg := engine.Config{Argv: s.argv, Env: os.Environ(), Dir: cwd, OnEvent: s.onEvent}
+	cfg := engine.Config{Argv: s.argv, Env: os.Environ(), Dir: cwd, OnEvent: s.onEvent, SensitiveFiles: lock.SensitiveFileTargets()}
 	if s.mode == modeEnforce {
 		if missing := unobserved(s.lk); len(missing) > 0 {
 			return s.fail(125, "the lock does not observe "+strings.Join(missing, ", "), s.pinCmd(modeRecord, nil))
