@@ -4,6 +4,7 @@ package normalize
 
 import (
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,8 +16,6 @@ import (
 type Context struct {
 	Workspace, Home, Tmp string
 }
-
-var omitted = map[string]bool{"/dev/null": true, "/dev/tty": true, "/dev/random": true, "/dev/urandom": true}
 
 func inside(abs, dir string) bool {
 	return (dir == "/" && strings.HasPrefix(abs, "/")) || abs == dir || strings.HasPrefix(abs, dir+"/")
@@ -134,7 +133,7 @@ func (c Context) build(ev event.Event, collapse bool) (lock.Entry, bool) {
 	case event.Start:
 		_, e.Target = c.program(ev.Path, collapse)
 	default:
-		if ev.Action != event.Move && ev.Action != event.Read && omitted[ev.Path] {
+		if ev.Action != event.Move && ev.Action != event.Read && slices.Contains(event.OmittedPaths, ev.Path) {
 			return e, false
 		}
 		e.Target = c.filePath(ev, ev.Path, collapse)

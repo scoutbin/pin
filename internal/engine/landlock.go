@@ -13,6 +13,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/scoutbin/pin/internal/event"
 )
 
 const (
@@ -38,8 +40,6 @@ const (
 
 	dnsPort = 53
 )
-
-var omitWrites = []string{"/dev/null", "/dev/tty", "/dev/random", "/dev/urandom"}
 
 func landlockABI() int {
 	v, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, llVersionFlag)
@@ -123,7 +123,7 @@ func newRuleset(b *Bound, tmp string, abi int) (int, error) {
 			p = parent
 		}
 	}
-	paths := append(append([]string{tmp}, omitWrites...), b.Writes...)
+	paths := append(append([]string{tmp}, event.OmittedPaths...), b.Writes...)
 	for _, p := range paths {
 		if err := allow(p); err != nil {
 			unix.Close(rs)

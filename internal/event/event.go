@@ -28,6 +28,10 @@ const (
 // Categories lists every category in canonical order.
 var Categories = []Category{Network, Process, File}
 
+// OmittedPaths are device files whose writes are never recorded, so enforce
+// always allows them.
+var OmittedPaths = []string{"/dev/null", "/dev/tty", "/dev/random", "/dev/urandom"}
+
 // Category returns the category of a.
 func (a Action) Category() Category {
 	switch a {
