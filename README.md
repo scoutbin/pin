@@ -15,7 +15,9 @@ What pin does not do:
 - It does not record inbound connections, general file reads, command-line arguments or payloads.
 - Behaviour never seen during `pin record` is not in the lock, so an incomplete lock causes false findings.
 
-Wrapping commands run on Linux only (amd64 and arm64). On other systems they exit 125. They need Linux 5.14 or newer and work without root. `pin enforce` also needs Landlock ABI 4, which means Linux 6.7 or newer.
+Wrapping commands run on Linux (amd64 and arm64) and, experimentally, on macOS. On other systems they exit 125. On Linux they need Linux 5.14 or newer and work without root. `pin enforce` also needs Landlock ABI 4, which means Linux 6.7 or newer.
+
+On macOS, pin runs the command under `sandbox-exec` and reads the sandbox reports from the system log, without root. It observes process starts, file writes and deletes, and reads of sensitive files, but not network connects. Every run on macOS is therefore `incomplete`: `pin record` writes no lock, `pin audit` does not compare network, and `pin enforce` exits 125. For the full engine on a Mac, use `scripts/pin-docker.sh` (see [Development](#development)).
 
 [SPEC.md](SPEC.md) has the lock format and the full list of guarantees and non-guarantees.
 
@@ -191,4 +193,4 @@ Apache-2.0. See [LICENSE](LICENSE).
 
 ## Development
 
-`scripts/build.sh` builds `bin/pin` for the current system. Set `GOOS` and `GOARCH` to cross-compile, for example `GOOS=linux scripts/build.sh` gives `bin/pin-linux-<arch>`. On a host that cannot run the engine, such as macOS, `scripts/pin-docker.sh` runs pin from the checkout in a Linux container with the current directory mounted, for example `scripts/pin-docker.sh audit -- npm ci`. `scripts/test-linux.sh` runs the engine tests in Docker, unprivileged, with both `docker run` and `docker build`. `scripts/test-e2e.sh` runs record, audit, approve and enforce against a real `npm ci` of `test/e2e/fixture` in a Docker container and needs internet access.
+`scripts/build.sh` builds `bin/pin` for the current system. Set `GOOS` and `GOARCH` to cross-compile, for example `GOOS=linux scripts/build.sh` gives `bin/pin-linux-<arch>`. To run the full Linux engine from another host, such as macOS, `scripts/pin-docker.sh` runs pin from the checkout in a Linux container with the current directory mounted, for example `scripts/pin-docker.sh audit -- npm ci`. `scripts/test-linux.sh` runs the engine tests in Docker, unprivileged, with both `docker run` and `docker build`. `scripts/test-e2e.sh` runs record, audit, approve and enforce against a real `npm ci` of `test/e2e/fixture` in a Docker container and needs internet access.
