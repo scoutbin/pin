@@ -25,6 +25,9 @@ const (
 	File    Category = "file"
 )
 
+// Categories lists every category in canonical order.
+var Categories = []Category{Network, Process, File}
+
 // Category returns the category of a.
 func (a Action) Category() Category {
 	switch a {

@@ -56,11 +56,9 @@ type compiled struct {
 	target, dest pattern
 }
 
-var observedOrder = []event.Category{event.Network, event.Process, event.File}
-
 func canonicalObserved(in []event.Category) []event.Category {
 	var out []event.Category
-	for _, c := range observedOrder {
+	for _, c := range event.Categories {
 		for _, x := range in {
 			if x == c {
 				out = append(out, c)

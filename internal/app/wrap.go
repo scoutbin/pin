@@ -28,8 +28,6 @@ const (
 	maxNamed      = 5
 )
 
-var allCategories = []event.Category{event.Network, event.Process, event.File}
-
 // session is one wrapped run: the lock read before launch and what the
 // events add up to.
 type session struct {
@@ -168,7 +166,7 @@ func realPath(p string) string {
 
 func unobserved(l *lock.Lock) []string {
 	var out []string
-	for _, c := range allCategories {
+	for _, c := range event.Categories {
 		if !has(l.Observed, c) {
 			out = append(out, string(c))
 		}
@@ -405,7 +403,7 @@ func (s *session) recorded(res engine.Result, lockAbs string) error {
 			rep.Notes = append(rep.Notes, fmt.Sprintf("pruned %d stale entries", len(gone)))
 		}
 	}
-	s.lk.Observed = allCategories
+	s.lk.Observed = event.Categories
 	if out := s.lk.Bytes(); !bytes.Equal(out, s.orig) {
 		if err := writeFile(lockAbs, out); err != nil {
 			return s.fail(125, "cannot write the lock: "+report.Safe(err.Error()), s.pinCmd(modeRecord, pruneFlag(s.prune)))
