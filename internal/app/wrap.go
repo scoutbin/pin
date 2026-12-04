@@ -87,7 +87,7 @@ func (s *session) run() error {
 		return s.fail(125, "cannot resolve the lock path: "+report.Safe(err.Error()), s.pinCmd(s.mode, nil))
 	}
 	if rel, err := filepath.Rel(cwd, lockAbs); err == nil {
-		s.lockRel = rel
+		s.lockRel = filepath.ToSlash(rel)
 	}
 	if info, err := os.Stat(filepath.Dir(lockAbs)); err != nil || !info.IsDir() {
 		return s.fail(125, "the lock's directory does not exist: "+report.Safe(filepath.Dir(s.lockRel)), s.pinCmd(s.mode, nil))
@@ -159,9 +159,9 @@ func realPath(p string) string {
 		return ""
 	}
 	if real, err := filepath.EvalSymlinks(p); err == nil {
-		return real
+		return filepath.ToSlash(real)
 	}
-	return filepath.Clean(p)
+	return filepath.ToSlash(filepath.Clean(p))
 }
 
 func unobserved(l *lock.Lock) []string {

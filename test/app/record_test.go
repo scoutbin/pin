@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestRecordWritesEveryCategory(t *testing.T) {
 	if res.stdout != "" {
 		t.Errorf("stdout = %q, want empty", res.stdout)
 	}
-	if h.engine.got.Dir != h.ws || strings.Join(h.engine.got.Argv, " ") != "npm ci" {
+	if filepath.ToSlash(h.engine.got.Dir) != h.ws || strings.Join(h.engine.got.Argv, " ") != "npm ci" {
 		t.Errorf("engine got dir %q argv %v", h.engine.got.Dir, h.engine.got.Argv)
 	}
 }

@@ -62,11 +62,12 @@ type harness struct {
 // and makes them the process's view of the world.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
+	real, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{t: t, root: root, ws: filepath.Join(root, "work"), home: filepath.Join(root, "home"), tmp: filepath.Join(root, "tmp"),
+	root := filepath.ToSlash(real)
+	h := &harness{t: t, root: root, ws: root + "/work", home: root + "/home", tmp: root + "/tmp",
 		engine: &fakeEngine{res: engine.Result{Coverage: full}}}
 	for _, d := range []string{h.ws, h.home, h.tmp} {
 		if err := os.Mkdir(d, 0o755); err != nil {
@@ -157,7 +158,7 @@ var (
 	sh   = "/usr/bin/sh"
 )
 
-func (h *harness) pkgDir(name string) string { return filepath.Join(h.ws, "node_modules", name) }
+func (h *harness) pkgDir(name string) string { return h.ws + "/node_modules/" + name }
 
 func attributed(ev event.Event, pkg, phase, dir string) event.Event {
 	ev.Package, ev.Phase, ev.PkgDir = pkg, phase, dir
