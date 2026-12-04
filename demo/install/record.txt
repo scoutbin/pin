@@ -1,0 +1,25 @@
+
+added 2 packages, and audited 3 packages in 5s
+
+found 0 vulnerabilities
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+added  (unattributed) - start node by env
+added  (unattributed) - write ~/.npm/_logs/** by node
+added  (unattributed) - write ~/.npm/_update-notifier-last-checked by node
+added  (unattributed) - connect registry.npmjs.org:443 by node
+added  (unattributed) - write ./node_modules/** by node
+added  (unattributed) - write ~/.npm/_cacache/** by node
+added  (unattributed) - move ~/.npm/_cacache/** ~/.npm/_cacache/** by node
+added  esbuild postinstall start dash by node
+added  esbuild postinstall start node by dash
+added  esbuild postinstall write ./node_modules/esbuild/** by dash>node
+added  esbuild postinstall move ./node_modules/esbuild/** ./node_modules/esbuild/** by dash>node
+added  esbuild postinstall start ./node_modules/esbuild/bin/esbuild by dash>node
+added  (unattributed) - delete ./node_modules/** by node
+added  (unattributed) - write $TMP/** by node
+added  (unattributed) - move $TMP/** $TMP/** by node
+pin record: clean (exit 0, lock pin.lock)

@@ -1,0 +1,5 @@
+status 200, 577 bytes, 4 input lines, on Linux
+ea7a26904839  ! (unattributed) - connect 169.254.169.254:80 by node
+317ec1fa1a15  ! (unattributed) - write ~/.bashrc by node
+pin audit: findings: 2 findings, 2 sensitive (exit 0, lock pin.lock)
+run: pin approve audit-drift.json --lock pin.lock

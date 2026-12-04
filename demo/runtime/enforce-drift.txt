@@ -1,0 +1,21 @@
+status 200, 577 bytes, 4 input lines, on Linux
+node:fs:2430
+    return binding.writeFileUtf8(
+                   ^
+
+Error: EPERM: operation not permitted, open '/tmp/home/.bashrc'
+    at Object.writeFileSync (node:fs:2430:20)
+    at appendFileSync (node:fs:2512:6)
+    at file:///tmp/pin-runtime/enforce-drift/app-drift.mjs:9:1
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5) {
+  errno: -1,
+  code: 'EPERM',
+  syscall: 'open',
+  path: '/tmp/home/.bashrc'
+}
+
+Node.js v22.23.5
+ea7a26904839  ! (unattributed) - connect 169.254.169.254:80 by node
+317ec1fa1a15  ! (unattributed) - write ~/.bashrc by node
+pin enforce: blocked: 2 findings, 2 sensitive (exit 77, lock pin.lock)
+run: pin approve enforce-drift.json --lock pin.lock

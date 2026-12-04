@@ -1,0 +1,4 @@
+pin-lock 1 observed=network,process,file
+(unattributed) - connect example.com:443 by node
+(unattributed) - start uname by node
+(unattributed) - write ./out/** by node

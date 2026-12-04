@@ -1,0 +1,15 @@
+pin-lock 1 observed=network,process,file
+(unattributed) - connect registry.npmjs.org:443 by node
+(unattributed) - start node by env
+(unattributed) - write $TMP/** by node
+(unattributed) - write ./node_modules/** by node
+(unattributed) - write ~/.npm/_cacache/** by node
+(unattributed) - write ~/.npm/_logs/** by node
+(unattributed) - write ~/.npm/_update-notifier-last-checked by node
+(unattributed) - move $TMP/** $TMP/** by node
+(unattributed) - move ~/.npm/_cacache/** ~/.npm/_cacache/** by node
+(unattributed) - delete ./node_modules/** by node
+esbuild postinstall start dash by node
+esbuild postinstall start node by dash
+esbuild postinstall write ./node_modules/esbuild/** by dash>node
+esbuild postinstall move ./node_modules/esbuild/** ./node_modules/esbuild/** by dash>node

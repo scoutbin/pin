@@ -1,0 +1,6 @@
+status 200, 577 bytes, 4 input lines, on Linux
+added  (unattributed) - connect example.com:443 by node
+added  (unattributed) - start uname by node
+added  (unattributed) - write ./out/** by node
+note: staleness not judged: no package-lock.json or pnpm-lock.yaml
+pin record: clean (exit 0, lock pin.lock)
