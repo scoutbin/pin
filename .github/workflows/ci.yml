@@ -8,8 +8,8 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: scoutbin/spine/.github/workflows/go-ci.yml@90ba8e16a0856803ecc07130131bd25cfaace39b # v0.0.0-20261127214254-90ba8e16a085
+    uses: scoutbin/spine/.github/workflows/go-ci.yml@21f2426d5c693949af4ba4f9ab80e76db70484b8 # v0.0.0-20261204184800-21f2426d5c69
   format:
     permissions:
       contents: read
-    uses: scoutbin/spine/.github/workflows/node-ci.yml@90ba8e16a0856803ecc07130131bd25cfaace39b # v0.0.0-20261127214254-90ba8e16a085
+    uses: scoutbin/spine/.github/workflows/node-ci.yml@21f2426d5c693949af4ba4f9ab80e76db70484b8 # v0.0.0-20261204184800-21f2426d5c69

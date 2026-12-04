@@ -6,6 +6,7 @@
   "channels": {
     "homebrew": { "tap": "scoutbin/homebrew-tap" },
     "npm": { "package": "@scoutbin/pin" },
+    "chocolatey": { "id": "scoutbin-pin" },
     "action": true
   }
 }

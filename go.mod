@@ -3,7 +3,7 @@ module github.com/scoutbin/pin
 go 1.27.4
 
 require (
-	github.com/scoutbin/spine v0.0.0-20261127214254-90ba8e16a085
+	github.com/scoutbin/spine v0.0.0-20261204184800-21f2426d5c69
 	golang.org/x/sys v0.50.0
 )
 
