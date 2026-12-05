@@ -60,6 +60,13 @@ func helperMain(args []string) int {
 		if err == nil {
 			unix.Close(fd)
 		}
+	case "openat":
+		dfd, _ := unix.Open(rest[0], unix.O_RDONLY|unix.O_DIRECTORY, 0)
+		fd, err := unix.Openat(dfd, rest[1], parseFlags(rest[2]), 0)
+		res["errno"] = errName(err)
+		if err == nil {
+			unix.Close(fd)
+		}
 	case "excl":
 		fd, err := unix.Open(rest[0], unix.O_CREAT|unix.O_EXCL|unix.O_WRONLY, 0o644)
 		res["first"] = errName(err)
@@ -126,6 +133,7 @@ func parseFlags(s string) int {
 	names := map[string]int{
 		"rdonly": unix.O_RDONLY, "wronly": unix.O_WRONLY, "rdwr": unix.O_RDWR, "creat": unix.O_CREAT,
 		"trunc": unix.O_TRUNC, "tmpfile": unix.O_TMPFILE, "nonblock": unix.O_NONBLOCK,
+		"nofollow": unix.O_NOFOLLOW, "directory": unix.O_DIRECTORY,
 	}
 	var f int
 	for _, p := range strings.Split(s, ",") {

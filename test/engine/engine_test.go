@@ -114,6 +114,48 @@ func TestOpenEmulation(t *testing.T) {
 			out:  func(string) map[string]string { return map[string]string{"first": "ok", "second": "EEXIST"} },
 		},
 		{
+			name:  "nofollow dot of a dirfd",
+			setup: openRootTree,
+			op:    "openat",
+			args:  func(dir string) []string { return []string{dir + "/r", ".", "nofollow,directory,rdonly"} },
+			out:   func(string) map[string]string { return map[string]string{"errno": "ok"} },
+		},
+		{
+			name:  "nofollow subdirectory of a dirfd",
+			setup: openRootTree,
+			op:    "openat",
+			args:  func(dir string) []string { return []string{dir + "/r", "sub", "nofollow,directory,rdonly"} },
+			out:   func(string) map[string]string { return map[string]string{"errno": "ok"} },
+		},
+		{
+			name:  "nofollow dot below a subdirectory",
+			setup: openRootTree,
+			op:    "openat",
+			args:  func(dir string) []string { return []string{dir + "/r", "sub/.", "nofollow,directory,rdonly"} },
+			out:   func(string) map[string]string { return map[string]string{"errno": "ok"} },
+		},
+		{
+			name:  "nofollow file with nofollow",
+			setup: openRootTree,
+			op:    "openat",
+			args:  func(dir string) []string { return []string{dir + "/r", "sub/f.txt", "nofollow,rdonly"} },
+			out:   func(string) map[string]string { return map[string]string{"errno": "ok"} },
+		},
+		{
+			name:  "nofollow symlink with nofollow",
+			setup: openRootTree,
+			op:    "openat",
+			args:  func(dir string) []string { return []string{dir + "/r", "link", "nofollow,rdonly"} },
+			out:   func(string) map[string]string { return map[string]string{"errno": "ELOOP"} },
+		},
+		{
+			name:  "nofollow symlink to a directory with nofollow and directory",
+			setup: openRootTree,
+			op:    "openat",
+			args:  func(dir string) []string { return []string{dir + "/r", "linkdir", "nofollow,directory,rdonly"} },
+			out:   func(string) map[string]string { return map[string]string{"errno": "ENOTDIR"} },
+		},
+		{
 			name: "openat2 resolve flags are kept",
 			setup: func(t *testing.T, dir string) {
 				mustWrite(t, dir+"/g/in.txt", "x", 0o644)
@@ -151,6 +193,15 @@ func TestOpenEmulation(t *testing.T) {
 				assertEvents(t, events, tc.events(dir))
 			}
 		})
+	}
+}
+
+func openRootTree(t *testing.T, dir string) {
+	mustWrite(t, dir+"/r/sub/f.txt", "R\n", 0o644)
+	for name, target := range map[string]string{"link": "sub/f.txt", "linkdir": "sub"} {
+		if err := os.Symlink(target, dir+"/r/"+name); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

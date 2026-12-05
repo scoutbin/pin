@@ -259,6 +259,12 @@ func handleOpen(c *call) {
 			return unix.Openat2(chk, leaf, &unix.OpenHow{Flags: flags & validOpenFlags, Mode: a.mode, Resolve: unix.RESOLVE_NO_SYMLINKS})
 		}
 		flags &^= unix.O_CREAT
+		// chk was resolved with O_NOFOLLOW already. Reopening it through its
+		// magic link with the flag fails for anything but a symlink, which keeps
+		// the flag so the kernel refuses it as it would the original open.
+		if st.Mode&unix.S_IFMT != unix.S_IFLNK {
+			flags &^= unix.O_NOFOLLOW
+		}
 		link := "/proc/self/fd/" + strconv.Itoa(chk)
 		if a.how {
 			return unix.Openat2(unix.AT_FDCWD, link, &unix.OpenHow{Flags: flags})
