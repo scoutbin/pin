@@ -74,8 +74,13 @@ func newHarness(t *testing.T) *harness {
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("HOME", h.home)
-	t.Setenv("TMPDIR", h.tmp)
+	// os.UserHomeDir and os.TempDir read USERPROFILE and TMP on Windows.
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		t.Setenv(key, h.home)
+	}
+	for _, key := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(key, h.tmp)
+	}
 	t.Setenv("GITHUB_STEP_SUMMARY", "")
 	t.Chdir(h.ws)
 	return h
