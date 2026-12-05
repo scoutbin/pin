@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.0.1-alpha.3 - 2026-12-05
+
+third alpha with the record, audit, enforce and approve commands
+
+- chore: point home and temp at the test dirs on windows
+- fix: keep os.Root opens working under the open emulation
+- feat: publish to chocolatey
+- fix: use slash paths for lock roots and the re-run command
+- chore: keep prettier off demos
+- docs: add pin agent skill
+- docs: add recorded install and runtime demos
+- docs: document the experimental macos engine
+- fix: create the home directory in the docker wrapper
+- chore: define omitted device paths once
+- chore: pass sensitive file targets to the engine
+- chore: define event categories once
+- chore: share signal forwarding between engines
+- feat: add experimental macos engine
+- docs: document cli, docker and github actions usage
+- chore: add build, docker and end-to-end scripts
+- feat: add record, audit, enforce and approve commands
+- feat: add linux engine with seccomp and landlock
+- feat: add lock format and event normalisation
+- docs: specify pin behaviour, lock format and engine contract
+- chore: bump spine and ignore build output
+- chore: bump go to 1.27.4
+- Use org-wide CONTRIBUTING and SECURITY
+
 ## Unreleased
 
 - feat: add `pin record`, `pin audit` and `pin enforce`, which wrap a command on Linux (amd64, arm64) and track its network connects, file writes, sensitive reads and process starts in `pin.lock`
