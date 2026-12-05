@@ -68,7 +68,7 @@ func TestLockRequiredBeforeLaunch(t *testing.T) {
 		{"enforce without a lock", "enforce", "", "no lock at pin.test.lock", "run: pin record --lock pin.test.lock npm test\n"},
 		{"audit with an invalid lock", "audit", "garbage\n", "invalid lock pin.test.lock", "run: pin audit --lock pin.test.lock npm test\n"},
 		{"enforce with an invalid lock", "enforce", "garbage\n", "invalid lock pin.test.lock", "run: pin enforce --lock pin.test.lock npm test\n"},
-		{"enforce with an unobserved category", "enforce", "pin-lock 1 observed=network\n", "the lock does not observe process, file", "run: pin record --lock pin.test.lock npm test\n"},
+		{"enforce with an unobserved category", "enforce", "pin-lock 2 observed=network\n", "the lock does not observe process, file", "run: pin record --lock pin.test.lock npm test\n"},
 	}
 	for _, tc := range testcases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -235,7 +235,7 @@ func TestAuditReportsFindings(t *testing.T) {
 
 func TestAuditNamesLockCategoriesItCannotCompare(t *testing.T) {
 	h := newHarness(t)
-	h.write("pin.lock", "pin-lock 1 observed=network\n"+recorded+"\n")
+	h.write("pin.lock", "pin-lock 2 observed=network\n"+recorded+"\n")
 	res := h.run("audit", "--fail-on-findings", "--report", "r.json", "npm", "ci")
 	rep := h.report("r.json")
 	if res.code != 79 || rep.Outcome != "incomplete" || !strings.Contains(strings.Join(rep.Reasons, "|"), "process is not observed by the lock") {

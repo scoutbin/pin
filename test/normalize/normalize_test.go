@@ -85,6 +85,12 @@ func TestEntry(t *testing.T) {
 		{"move into sensitive", move(ws+"/a", "/home/runner/.zshrc"), "! (unattributed) - move ./a ~/.zshrc by node"},
 		{"start program in workspace", attributed(event.Event{Action: event.Start, Path: ws + "/node_modules/@esbuild/linux-x64/bin/esbuild", Chain: shNode}, "esbuild", "postinstall", ""), "esbuild postinstall start ./node_modules/@esbuild/linux-x64/bin/esbuild by sh>node"},
 		{"start program outside workspace uses basename", attributed(event.Event{Action: event.Start, Path: "/usr/bin/sh", Chain: []string{"/usr/local/bin/node"}}, "esbuild", "postinstall", ""), "esbuild postinstall start sh by node"},
+		{"start with subcommand", event.Event{Action: event.Start, Path: "/usr/bin/git", Subcommand: "diff", Chain: shNode}, "(unattributed) - start git:diff by sh>node"},
+		{"start with subcommand in workspace", event.Event{Action: event.Start, Path: ws + "/bin/review", Subcommand: "scan", Chain: nodeChain}, "(unattributed) - start ./bin/review:scan by node"},
+		{"colon in program is escaped", event.Event{Action: event.Start, Path: "/usr/bin/a:b", Subcommand: "run", Chain: nodeChain}, `(unattributed) - start a\x3ab:run by node`},
+		{"colon in program without subcommand", event.Event{Action: event.Start, Path: "/usr/bin/a:b", Chain: nodeChain}, `(unattributed) - start a\x3ab by node`},
+		{"curl with subcommand is marked", event.Event{Action: event.Start, Path: "/usr/bin/curl", Subcommand: "get", Chain: nodeChain}, "! (unattributed) - start curl:get by node"},
+		{"chain members stay plain programs", event.Event{Action: event.Start, Path: "/usr/bin/git", Subcommand: "diff", Chain: []string{"/usr/bin/git", "/usr/bin/sh"}}, "(unattributed) - start git:diff by git>sh"},
 		{"start curl is marked", attributed(event.Event{Action: event.Start, Path: "/usr/bin/curl", Chain: shNode}, "p", "install", ""), "! p install start curl by sh>node"},
 		{"start unattributed curl is marked", event.Event{Action: event.Start, Path: "/usr/bin/curl", Chain: nodeChain}, "! (unattributed) - start curl by node"},
 		{"start pnpm program uses wildcard", event.Event{Action: event.Start, Path: ws + "/node_modules/.pnpm/esbuild@0.19.0/node_modules/esbuild/bin/esbuild", Chain: nodeChain}, "(unattributed) - start ./node_modules/.pnpm/*/node_modules/esbuild/bin/esbuild by node"},
@@ -189,7 +195,7 @@ func TestLiteralSkipsCollapse(t *testing.T) {
 }
 
 func TestCollapsedAndLiteralMeetHandWrittenEntries(t *testing.T) {
-	l, err := lock.Parse(strings.NewReader("pin-lock 1 observed=file\n(unattributed) - write ./dist/a.js by node\n(unattributed) - write ./gen/** by node\n"))
+	l, err := lock.Parse(strings.NewReader("pin-lock 2 observed=file\n(unattributed) - write ./dist/a.js by node\n(unattributed) - write ./gen/** by node\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

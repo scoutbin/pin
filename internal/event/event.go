@@ -52,6 +52,9 @@ type Event struct {
 	// Path is the file for file actions, the source for Move, and the
 	// started program for Start.
 	Path string
+	// Subcommand is the subcommand a started program was given, when it has
+	// the shape of one (see Subcommand).
+	Subcommand string
 	// Dest is the destination of a Move.
 	Dest string
 

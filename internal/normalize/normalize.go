@@ -132,6 +132,7 @@ func (c Context) build(ev event.Event, collapse bool) (lock.Entry, bool) {
 		e.Target = t
 	case event.Start:
 		_, e.Target = c.program(ev.Path, collapse)
+		e.Subcommand = ev.Subcommand
 	default:
 		if ev.Action != event.Move && ev.Action != event.Read && slices.Contains(event.OmittedPaths, ev.Path) {
 			return e, false

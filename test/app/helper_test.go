@@ -19,7 +19,7 @@ import (
 
 const manifest = `{"name":"pin","repo":"scoutbin/pin","summary":"Audit system behaviour in a lockfile","license":"Apache-2.0"}`
 
-const header = "pin-lock 1 observed=network,process,file\n"
+const header = "pin-lock 2 observed=network,process,file\n"
 
 var full = event.Coverage{Network: true, File: true, Process: true}
 

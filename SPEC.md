@@ -138,17 +138,17 @@ The report also holds `outcome`, `reasons` and the exit code. Findings are sorte
 General rules:
 
 - Plain text, one entry per line, sorted, deterministic. The same behaviour always yields the same file.
-- No versions, timestamps, PIDs, run IDs, machine names or command-line arguments.
+- No versions, timestamps, PIDs, run IDs, machine names or command-line arguments. The one exception is the subcommand of a started program (section 11).
 - Every entry names the package that caused it, or `(unattributed)`, plus the program chain from that package's script to the action.
 - Entries are sorted by package first, so a bump of one package yields one contiguous block in the diff. A bump with unchanged behaviour yields no lock diff.
 - The diff is readable in the GitHub PR view without tooling.
 - Entries can be hand-edited and can use rooted patterns to approve legitimately variable behaviour.
 
-| Category | v1 captures                                                                   | Notes                                                                                            |
-| -------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Network  | TCP connects and UDP sends: destination hostname (or IP) and port             | Hostname, not IP, where pin read the DNS reply (section 7). Payload and volume are not recorded. |
-| File     | Write/create, move/rename, delete. Reads of sensitive paths only (section 5). | Paths only, never contents. General reads are later.                                             |
-| Process  | Each program started, and the chain of programs that started it               | Arguments are excluded because they carry secrets and change between runs.                       |
+| Category | v1 captures                                                                          | Notes                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Network  | TCP connects and UDP sends: destination hostname (or IP) and port                    | Hostname, not IP, where pin read the DNS reply (section 7). Payload and volume are not recorded.                     |
+| File     | Write/create, move/rename, delete. Reads of sensitive paths only (section 5).        | Paths only, never contents. General reads are later.                                                                 |
+| Process  | Each program started, with its subcommand, and the chain of programs that started it | Arguments are excluded because they carry secrets and change between runs. Only the subcommand is kept (section 11). |
 
 Inbound network and general file reads are later. They are the noisiest and least useful for supply-chain guarding.
 
@@ -160,6 +160,7 @@ Inbound network and general file reads are later. They are the noisiest and leas
 - Temporary and cache locations, and the top-level command's workspace writes, collapse to pattern entries (section 11).
 - Repeated identical events are stored once.
 - Defaults are built into pin and versioned with it. A change is stated in the release notes because it can change locks.
+- Of a program's arguments only the subcommand is recorded, chosen by a shape rule that keeps values, paths and secrets out (section 11). The macOS engine does not see arguments and records no subcommand.
 
 ## 5. Sensitive targets
 
@@ -279,7 +280,7 @@ No extra privileges are needed. A lock recorded in a container and a lock record
 - Inbound network and general file reads.
 - Attribution for ecosystems other than npm and pnpm.
 - Attaching to an already running process.
-- Network payloads, file contents, or command-line arguments.
+- Network payloads, file contents, or command-line arguments other than the subcommand.
 - A policy language beyond plain entries and patterns.
 - A server, dashboard, or hosted baseline. The repo is the baseline.
 - Auto-approval of any kind, auto-updating the lock, or the action opening pull requests or committing.
@@ -302,6 +303,9 @@ package = value | "(unattributed)"
 phase   = value | "-"
 chain   = program *(">" program)
 action  = "connect" | "start" | "read" | "write" | "move" | "delete"
+start   = program [":" subcommand]
+subcommand = "*" | word
+word    = lowercase-letter *31(lowercase-letter | digit | "-")
 ```
 
 - `SP` is one space. Fields are never aligned.
@@ -317,6 +321,7 @@ action  = "connect" | "start" | "read" | "write" | "move" | "delete"
 
 Every value is written as the content of `strconv.Quote(v)` without the outer quotes, plus hex escapes for space `\x20`, `>` `\x3e` and `#` `\x23`. Invalid UTF-8 bytes become `\xNN`. Decoding is `strconv.Unquote`.
 
+- In the program part of a `start` target, `:` is also escaped as `\x3a`, so the first raw `:` of the target always separates the subcommand (`git:diff`). Chain members are plain programs and are not escaped this way.
 - Fields never contain a space, so a line splits on single spaces.
 - A token is valid only if it equals the canonical encoding of what it decodes to. Raw control characters, bidi characters, invalid UTF-8 and non-canonical escapes make the lock invalid.
 - In targets, a raw `*` or `**` is a glob. A literal asterisk is written `\x2a`, so a file named `*` can never be recorded as a wildcard. In package, phase and program values, `*` is always `\x2a`.
@@ -335,11 +340,34 @@ Entries are sorted bytewise on the encoded text by: package, phase, category ran
 
 An event matches an entry when package, phase, chain and action are equal and the target (and destination) match the entry's pattern. The chain is part of entry identity. A new intermediate program is a finding.
 
+For `start`, the program and the subcommand both have to match:
+
+- `prog` matches only a start with no subcommand.
+- `prog:sub` matches exactly that subcommand.
+- `prog:*` matches any subcommand, or none. There is no other globbing in the subcommand.
+- `prog:*` is not sensitive by itself. The sensitivity of a start is decided by the program (`curl`, `wget`, `nc`).
+
 ### Targets
 
 **Network:** hosts are lowercase without a trailing dot. IPs are in `net/netip` canonical form, IPv4-mapped IPv6 unmapped, IPv6 bracketed (`[fd00:ec2::254]:443`). A leading `*.` label matches subdomains at any depth, not the apex. A port of `*` matches any port. An entry with a hostname never matches an event where pin only knows the IP.
 
 **Programs** (targets of `start` and chain members): inside the workspace, the workspace-relative path. Everywhere else, the basename (`node`, `sh`, `curl`), because full paths carry tool versions.
+
+**Subcommand** (the optional part of a `start` target, `git:diff`): the Linux engine reads the arguments of each exec, at most 64 arguments of at most 255 bytes each, and walks them after the program name:
+
+1. Stop at `--`.
+2. An argument starting with `-` is skipped. When it is in the value-option table of that program's basename and has no `=`, the next argument is skipped as well.
+3. The first other argument is the subcommand when it matches `^[a-z][a-z0-9-]{0,31}$`, otherwise the start has no subcommand. The walk stops either way and never looks further, so `node script.js arg` has none.
+
+The value-option table is built into pin and versioned with it (a change is stated in the release notes because it changes locks):
+
+| Program  | Options that take the next argument                              |
+| -------- | ---------------------------------------------------------------- |
+| `git`    | `-C` `-c` `--git-dir` `--work-tree` `--namespace` `--config-env` |
+| `docker` | `-H` `--host` `-c` `--context` `--config` `-l` `--log-level`     |
+| `go`     | `-C`                                                             |
+
+The macOS engine does not see arguments and records no subcommand.
 
 **Files** start with one root:
 
@@ -390,7 +418,7 @@ A hand-written pattern wins: record never adds an entry for an event an existing
 The child process can write the report, so approve treats the report as hostile input.
 
 1. Strict parse: known schema, mode audit or enforce. One invalid finding rejects the whole report.
-2. Each target is a literal or exactly the output of a built-in collapse rule. A forged `/**` or `~/**` is rejected.
+2. Each target is a literal or exactly the output of a built-in collapse rule. A forged `/**` or `~/**` is rejected. A subcommand must match the word rule above. `*` is valid only in hand-written entries and is rejected in a report.
 3. `sensitive` in the report is ignored. pin recomputes it and writes `!` as needed.
 4. The destination is the lock given by `--lock` (or the default), never a path from the report.
 5. The worst case is extra lines in a lock diff that a human reviews. Docs state that the lock diff is the control.
@@ -403,12 +431,14 @@ Approve never removes or edits an existing line and skips findings an existing e
 - The reader fails closed with a line number on any unknown key, action, token or escape, wrong field count, invalid or unrooted glob, glob in a package or chain, unresolved merge conflict markers, full-line comment, or a line over 64 KiB. pin never reads part of a lock.
 - A new version is needed for any change to the grammar, encoding, roots, matching, omit list, or what an `observed` category covers. The sensitive list and collapse defaults change with pin releases and are announced in release notes.
 - pin reads every version it has shipped and writes the newest.
+- Version 2 added the subcommand of a `start` target and the `\x3a` escape in its program. A version 1 `start X` entry is read as `start X:*`, so an old lock keeps its meaning. When record or approve writes a version 1 lock, it writes version 2 and those entries as `X:*`.
 
 ### Example
 
 ```
-pin-lock 1 observed=network,process,file
+pin-lock 2 observed=network,process,file
 (unattributed) - connect registry.npmjs.org:443 by node
+(unattributed) - start git:diff by sh>node
 ! (unattributed) - read ~/.npmrc by node
 (unattributed) - write ./node_modules/** by node
 esbuild postinstall start ./node_modules/@esbuild/linux-x64/bin/esbuild by sh>node

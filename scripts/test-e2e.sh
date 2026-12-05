@@ -66,7 +66,7 @@ fresh
 run_pin 0 record -- npm ci
 lock1="$scratch/lock1"
 cp pin.lock "$lock1"
-head -n 1 pin.lock | grep -qx 'pin-lock 1 observed=network,process,file' || fail "unexpected lock header"
+head -n 1 pin.lock | grep -qx 'pin-lock 2 observed=network,process,file' || fail "unexpected lock header"
 grep -q '^esbuild postinstall ' pin.lock || fail "no esbuild postinstall lines"
 cat pin.lock
 

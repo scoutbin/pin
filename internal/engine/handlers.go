@@ -34,23 +34,23 @@ type operand struct{ dirfd, path arg }
 // spec describes how one syscall is decoded and which handler serves it. The
 // filter notifies exactly the syscalls in the table.
 type spec struct {
-	handle           func(*call)
-	src, dst         operand
-	flags, mode, env arg
-	size             arg // open_how size; set only for openat2
-	implied          uint32
-	action           event.Action
-	reportDst        bool     // the event concerns dst, not src
-	create           bool     // the event concerns a path that must not exist yet
-	onlyArg0         []uint32 // when set, only calls whose first argument is listed are notified
+	handle                 func(*call)
+	src, dst               operand
+	flags, mode, env, argv arg
+	size                   arg // open_how size; set only for openat2
+	implied                uint32
+	action                 event.Action
+	reportDst              bool     // the event concerns dst, not src
+	create                 bool     // the event concerns a path that must not exist yet
+	onlyArg0               []uint32 // when set, only calls whose first argument is listed are notified
 }
 
 func syscallTable() map[uint32]*spec {
 	t := map[uint32]*spec{
 		unix.SYS_OPENAT:    {handle: handleOpen, src: operand{a0, a1}, flags: a2, mode: a3},
 		unix.SYS_OPENAT2:   {handle: handleOpen, src: operand{a0, a1}, flags: a2, size: a3},
-		unix.SYS_EXECVE:    {handle: handleExec, src: operand{path: a0}, env: a2},
-		unix.SYS_EXECVEAT:  {handle: handleExec, src: operand{a0, a1}, env: a3, flags: a4},
+		unix.SYS_EXECVE:    {handle: handleExec, src: operand{path: a0}, argv: a1, env: a2},
+		unix.SYS_EXECVEAT:  {handle: handleExec, src: operand{a0, a1}, argv: a2, env: a3, flags: a4},
 		unix.SYS_RENAMEAT:  {handle: handleFS, action: event.Move, src: operand{a0, a1}, dst: operand{a2, a3}},
 		unix.SYS_RENAMEAT2: {handle: handleFS, action: event.Move, src: operand{a0, a1}, dst: operand{a2, a3}},
 		unix.SYS_UNLINKAT:  {handle: handleFS, action: event.Delete, src: operand{a0, a1}},
@@ -214,6 +214,7 @@ func handleExec(c *call) {
 		return
 	}
 	ev := c.newEvent(event.Start, real)
+	ev.Subcommand = event.Subcommand(real, execArgv(int(c.n.Pid), c.arg(sp.argv)))
 	var attr *attribution
 	if ev.Package == "" {
 		if attr = c.s.procs.candidate(c, c.arg(sp.env)); attr != nil {

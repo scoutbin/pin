@@ -215,6 +215,29 @@ func execEnv(pid int, envp uint64) (name, phase string) {
 	return
 }
 
+// execArgv reads the arguments passed to an exec, as far as the caps allow.
+// Arguments past the caps are left out, and an unreadable one ends the list.
+func execArgv(pid int, argvp uint64) []string {
+	const maxArgs, maxArg = 64, 256
+	var argv []string
+	for i := 0; i < maxArgs && argvp != 0; i++ {
+		b, err := readMem(pid, argvp+uint64(i*8), 8)
+		if err != nil || len(b) < 8 {
+			break
+		}
+		ptr := binary.NativeEndian.Uint64(b)
+		if ptr == 0 {
+			break
+		}
+		s, err := readString(pid, ptr, maxArg)
+		if err != nil {
+			break
+		}
+		argv = append(argv, s)
+	}
+	return argv
+}
+
 // inPackageDir reports whether cwd is <prefix>/node_modules/<name>, where
 // <prefix> is a pnpm virtual store entry for name when it sits in .pnpm.
 func inPackageDir(cwd, name string) bool {

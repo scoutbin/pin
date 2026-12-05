@@ -14,7 +14,13 @@ func enc(v string) string {
 	return encoder.Replace(q[1 : len(q)-1])
 }
 
-func dec(tok string) (string, error) {
+// encProgram is the canonical token for the program part of a start target,
+// where a raw `:` separates the subcommand.
+func encProgram(v string) string { return strings.ReplaceAll(enc(v), ":", `\x3a`) }
+
+func dec(tok string) (string, error) { return decAs(tok, enc) }
+
+func decAs(tok string, encode func(string) string) (string, error) {
 	if tok == "" {
 		return "", errors.New("empty token")
 	}
@@ -22,7 +28,7 @@ func dec(tok string) (string, error) {
 	if err != nil {
 		return "", errors.New("invalid escape in token")
 	}
-	if enc(v) != tok {
+	if encode(v) != tok {
 		return "", errors.New("non-canonical token")
 	}
 	return v, nil
@@ -44,16 +50,18 @@ func EscapeLiteral(s string) string {
 var escaper = strings.NewReplacer(`\`, `\\`, "*", `\*`)
 
 // encTarget encodes a held target: globs stay raw, literals are encoded.
-func encTarget(held string) string {
+func encTarget(held string) string { return encTargetAs(held, enc) }
+
+func encTargetAs(held string, encode func(string) string) string {
 	atoms, err := parseAtoms(held)
 	if err != nil {
-		return enc(held)
+		return encode(held)
 	}
 	var out strings.Builder
 	var lit []byte
 	flush := func() {
 		if len(lit) > 0 {
-			out.WriteString(enc(string(lit)))
+			out.WriteString(encode(string(lit)))
 			lit = lit[:0]
 		}
 	}
@@ -69,7 +77,11 @@ func encTarget(held string) string {
 	return out.String()
 }
 
-func decTarget(tok string) (string, error) {
+func decTarget(tok string) (string, error) { return decTargetAs(tok, enc) }
+
+func decProgram(tok string) (string, error) { return decTargetAs(tok, encProgram) }
+
+func decTargetAs(tok string, encode func(string) string) (string, error) {
 	if tok == "" {
 		return "", errors.New("empty token")
 	}
@@ -78,7 +90,7 @@ func decTarget(tok string) (string, error) {
 		if p == "" {
 			continue
 		}
-		v, err := dec(p)
+		v, err := decAs(p, encode)
 		if err != nil {
 			return "", err
 		}

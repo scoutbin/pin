@@ -8,7 +8,7 @@ import (
 	"github.com/scoutbin/pin/internal/lock"
 )
 
-const hdr = "pin-lock 1 observed=network,process,file\n"
+const hdr = "pin-lock 2 observed=network,process,file\n"
 
 func parse(t *testing.T, lines ...string) *lock.Lock {
 	t.Helper()
@@ -24,6 +24,12 @@ func entry(a event.Action, target string, chain ...string) lock.Entry {
 		chain = []string{"node"}
 	}
 	return lock.Entry{Package: lock.Unattributed, Phase: lock.NoPhase, Action: a, Target: target, Chain: chain}
+}
+
+func start(program, subcommand string) lock.Entry {
+	e := entry(event.Start, program)
+	e.Subcommand = subcommand
+	return e
 }
 
 func TestEncodingRoundTrip(t *testing.T) {
@@ -48,6 +54,16 @@ func TestEncodingRoundTrip(t *testing.T) {
 			`p\"q q write ./f by node`},
 		{"move", lock.Entry{Package: "p", Phase: "q", Action: event.Move, Target: "./a b", Dest: "~/c", Chain: []string{"node"}},
 			`p q move ./a\x20b ~/c by node`},
+		{"start with subcommand", lock.Entry{Package: "p", Phase: "q", Action: event.Start, Target: "git", Subcommand: "cat-file", Chain: []string{"sh"}},
+			`p q start git:cat-file by sh`},
+		{"start with any subcommand", lock.Entry{Package: "p", Phase: "q", Action: event.Start, Target: "./bin/*", Subcommand: "*", Chain: []string{"sh"}},
+			`p q start ./bin/*:* by sh`},
+		{"colon in program with subcommand", lock.Entry{Package: "p", Phase: "q", Action: event.Start, Target: "a:b", Subcommand: "run", Chain: []string{"sh"}},
+			`p q start a\x3ab:run by sh`},
+		{"colon in program without subcommand", lock.Entry{Package: "p", Phase: "q", Action: event.Start, Target: "a:b", Chain: []string{"sh"}},
+			`p q start a\x3ab by sh`},
+		{"colon in a chain member is kept raw", lock.Entry{Package: "p", Phase: "q", Action: event.Start, Target: "git", Subcommand: "diff", Chain: []string{"a:b"}},
+			`p q start git:diff by a:b`},
 		{"comment", lock.Entry{Package: "p", Phase: "q", Action: event.Write, Target: "./f", Chain: []string{"node"}, Comment: "browser download # ok"},
 			`p q write ./f by node # browser download # ok`},
 	}
@@ -65,7 +81,7 @@ func TestEncodingRoundTrip(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse own output: %v", err)
 			}
-			if len(back.Entries) != 1 || back.Entries[0].Target != tc.entry.Target || back.Entries[0].Package != tc.entry.Package ||
+			if len(back.Entries) != 1 || back.Entries[0].Target != tc.entry.Target || back.Entries[0].Subcommand != tc.entry.Subcommand || back.Entries[0].Package != tc.entry.Package ||
 				strings.Join(back.Entries[0].Chain, ">") != strings.Join(tc.entry.Chain, ">") || back.Entries[0].Phase != tc.entry.Phase {
 				t.Fatalf("decoded %+v, want %+v", back.Entries, tc.entry)
 			}
@@ -86,10 +102,10 @@ func TestParseRejects(t *testing.T) {
 	}{
 		{"empty", "", 1, "missing header"},
 		{"entry first", "(unattributed) - write ./a by node\n", 1, "upgrade pin"},
-		{"unknown version", "pin-lock 2 observed=file\n", 1, "upgrade pin"},
+		{"unknown version", "pin-lock 3 observed=file\n", 1, "upgrade pin"},
 		{"leading zero version", "pin-lock 01 observed=file\n", 1, "upgrade pin"},
-		{"unknown category", "pin-lock 1 observed=file,disk\n", 1, "category"},
-		{"duplicate category", "pin-lock 1 observed=file,file\n", 1, "category"},
+		{"unknown category", "pin-lock 2 observed=file,disk\n", 1, "category"},
+		{"duplicate category", "pin-lock 2 observed=file,file\n", 1, "category"},
 		{"no observed", "pin-lock 1\n", 1, "header"},
 		{"full-line comment", hdr + "# note\n", 2, "comment"},
 		{"conflict marker", hdr + "(unattributed) - write ./a by node\n<<<<<<< HEAD\n", 3, "conflict"},
@@ -110,6 +126,14 @@ func TestParseRejects(t *testing.T) {
 		{"glob in package", hdr + "a* - write ./a by node\n", 2, "glob"},
 		{"glob in phase", hdr + "p * write ./a by node\n", 2, "glob"},
 		{"glob in chain", hdr + "p - write ./a by sh>n*\n", 2, "glob"},
+		{"empty subcommand", hdr + "p - start git: by node\n", 2, "subcommand"},
+		{"uppercase subcommand", hdr + "p - start git:Diff by node\n", 2, "subcommand"},
+		{"dotted subcommand", hdr + "p - start git:a.b by node\n", 2, "subcommand"},
+		{"leading digit subcommand", hdr + "p - start git:1a by node\n", 2, "subcommand"},
+		{"too long subcommand", hdr + "p - start git:a" + strings.Repeat("b", 32) + " by node\n", 2, "subcommand"},
+		{"glob inside subcommand", hdr + "p - start git:d* by node\n", 2, "subcommand"},
+		{"escaped subcommand", hdr + `p - start git:\x64iff by node` + "\n", 2, "subcommand"},
+		{"raw colon in a v2 program", hdr + "p - start a:b:diff by node\n", 2, "subcommand"},
 		{"empty chain member", hdr + "p - write ./a by sh>\n", 2, "empty"},
 		{"bare double star", hdr + "p - write ** by node\n", 2, "rooted"},
 		{"unrooted relative", hdr + "p - write src/a by node\n", 2, "rooted"},
@@ -175,8 +199,8 @@ func TestParseAccepts(t *testing.T) {
 		want string
 	}{
 		{"crlf blank lines and no final newline",
-			"pin-lock 1 observed=file,network\r\n\r\np - write ./b by node\r\n\r\np - write ./a by node",
-			"pin-lock 1 observed=network,file\np - write ./a by node\np - write ./b by node\n"},
+			"pin-lock 2 observed=file,network\r\n\r\np - write ./b by node\r\n\r\np - write ./a by node",
+			"pin-lock 2 observed=network,file\np - write ./a by node\np - write ./b by node\n"},
 		{"superfluous mark dropped",
 			hdr + "! p - write ./dist/** by node\n",
 			hdr + "p - write ./dist/** by node\n"},
@@ -186,6 +210,18 @@ func TestParseAccepts(t *testing.T) {
 		{"sensitive marked kept",
 			hdr + "! (unattributed) - read ~/.npmrc by node\n! p - write ./** by node\n! p - connect *:443 by node\n",
 			hdr + "! (unattributed) - read ~/.npmrc by node\n! p - connect *:443 by node\n! p - write ./** by node\n"},
+		{"v1 start is read as any subcommand",
+			"pin-lock 1 observed=process\np - start git by node\n",
+			"pin-lock 2 observed=process\np - start git:* by node\n"},
+		{"v1 sensitive start and comment keep their meaning",
+			"pin-lock 1 observed=process\n! p - start curl by sh>node # fetch\n",
+			"pin-lock 2 observed=process\n! p - start curl:* by sh>node # fetch\n"},
+		{"v1 program with a colon is escaped on rewrite",
+			"pin-lock 1 observed=process\np - start a:b by node\n",
+			"pin-lock 2 observed=process\np - start a\\x3ab:* by node\n"},
+		{"v1 other actions are untouched",
+			"pin-lock 1 observed=file\np - write ./a:b by node\n",
+			"pin-lock 2 observed=file\np - write ./a:b by node\n"},
 		{"tmp double star not marked",
 			hdr + "p - write $TMP/** by node\n",
 			hdr + "p - write $TMP/** by node\n"},
@@ -268,6 +304,9 @@ func TestCovers(t *testing.T) {
 		"(unattributed) - connect dns.example.net:53/udp by node",
 		"(unattributed) - start sh by node",
 		"(unattributed) - start ./bin/* by node",
+		"(unattributed) - start git:diff by node",
+		"(unattributed) - start docker:* by node",
+		"(unattributed) - start npm:run by sh>node",
 		"p install write ./f by sh>node",
 	)
 	w, c, s := event.Write, event.Connect, event.Start
@@ -276,6 +315,16 @@ func TestCovers(t *testing.T) {
 		e    lock.Entry
 		want bool
 	}{
+		{"start exact subcommand", start("git", "diff"), true},
+		{"start other subcommand", start("git", "status"), false},
+		{"start without subcommand is not covered by an exact one", start("git", ""), false},
+		{"start any subcommand is not covered by an exact one", start("git", "*"), false},
+		{"any subcommand covers a subcommand", start("docker", "build"), true},
+		{"any subcommand covers none", start("docker", ""), true},
+		{"any subcommand covers itself", start("docker", "*"), true},
+		{"plain program covers a start without subcommand", start("sh", ""), true},
+		{"plain program does not cover a subcommand", start("sh", "diff"), false},
+		{"plain program does not cover any", start("sh", "*"), false},
 		{"double star zero segments", entry(w, "./dist"), true},
 		{"double star deep", entry(w, "./dist/a/b/c"), true},
 		{"prefix lookalike", entry(w, "./distro/x"), false},
@@ -427,6 +476,66 @@ func TestSensitive(t *testing.T) {
 				t.Fatalf("Sensitive = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSensitiveStartFollowsTheProgram(t *testing.T) {
+	testcases := []struct {
+		program, subcommand string
+		want                bool
+	}{
+		{"curl", "", true},
+		{"curl", "get", true},
+		{"curl", "*", true},
+		{"nc", "*", true},
+		{"git", "diff", false},
+		{"git", "*", false},
+		{"docker", "*", false},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.program+":"+tc.subcommand, func(t *testing.T) {
+			if got := lock.Sensitive(start(tc.program, tc.subcommand)); got != tc.want {
+				t.Fatalf("Sensitive = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestApprovableSubcommand(t *testing.T) {
+	testcases := []struct {
+		name, subcommand string
+		want             bool
+	}{
+		{"none", "", true},
+		{"word", "diff", true},
+		{"hyphenated word", "cat-file", true},
+		{"any", "*", false},
+		{"uppercase", "Diff", false},
+		{"dotted", "a.b", false},
+		{"with a space", "a b", false},
+		{"too long", "a" + strings.Repeat("b", 32), false},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := lock.ApprovableTarget(start("git", tc.subcommand)); got != tc.want {
+				t.Fatalf("ApprovableTarget = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestV1StartKeepsItsMeaning(t *testing.T) {
+	l, err := lock.Parse(strings.NewReader("pin-lock 1 observed=process\n(unattributed) - start git by node\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sub := range []string{"", "diff", "status"} {
+		if !l.Covers(start("git", sub)) {
+			t.Errorf("v1 start git does not cover subcommand %q", sub)
+		}
+	}
+	if l.Covers(start("curl", "")) {
+		t.Error("v1 start git covers curl")
 	}
 }
 

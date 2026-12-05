@@ -12,12 +12,12 @@ What pin does not do:
 
 - It is not a security boundary. Privileged code, code that escapes the process tree and code that races pin's checks are out of scope.
 - It checks behaviour, not content. It cannot tell that an allowed host serves different data or that an allowed file holds different contents.
-- It does not record inbound connections, general file reads, command-line arguments or payloads.
+- It does not record inbound connections, general file reads, payloads or command-line arguments. For a started program it records only the subcommand (`git:diff`), and only when the first argument has the shape of one.
 - Behaviour never seen during `pin record` is not in the lock, so an incomplete lock causes false findings.
 
 Wrapping commands run on Linux (amd64 and arm64) and, experimentally, on macOS. On other systems they exit 125. On Linux they need Linux 5.14 or newer and work without root. `pin enforce` also needs Landlock ABI 4, which means Linux 6.7 or newer.
 
-On macOS, pin runs the command under `sandbox-exec` and reads the sandbox reports from the system log, without root. It observes process starts, file writes and deletes, and reads of sensitive files, but not network connects. Every run on macOS is therefore `incomplete`: `pin record` writes no lock, `pin audit` does not compare network, and `pin enforce` exits 125. For the full engine on a Mac, use `scripts/pin-docker.sh` (see [Development](#development)).
+On macOS, pin runs the command under `sandbox-exec` and reads the sandbox reports from the system log, without root. It observes process starts, file writes and deletes, and reads of sensitive files, but not network connects. macOS does not see arguments, so it records no subcommands. Every run on macOS is therefore `incomplete`: `pin record` writes no lock, `pin audit` does not compare network, and `pin enforce` exits 125. For the full engine on a Mac, use `scripts/pin-docker.sh` (see [Development](#development)).
 
 [SPEC.md](SPEC.md) has the lock format and the full list of guarantees and non-guarantees.
 

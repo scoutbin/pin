@@ -131,6 +131,35 @@ func TestRecordAddsOnly(t *testing.T) {
 	}
 }
 
+func TestRecordRecordsTheSubcommandOfAStart(t *testing.T) {
+	h := newHarness(t)
+	git := event.Event{Action: event.Start, Path: "/usr/bin/git", Chain: []string{"/usr/bin/sh"}}
+	diff, plain := git, git
+	diff.Subcommand = "diff"
+	h.engine.events = []event.Event{diff, plain}
+	if res := h.run("record", "npm", "ci"); res.code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", res.code, res.stderr)
+	}
+	want := header + "(unattributed) - start git by sh\n(unattributed) - start git:diff by sh\n"
+	if got := h.read("pin.lock"); got != want {
+		t.Errorf("lock = %q, want %q", got, want)
+	}
+}
+
+func TestRecordRewritesAV1LockAsV2(t *testing.T) {
+	h := newHarness(t)
+	h.write("pin.lock", "pin-lock 1 observed=network,process,file\n(unattributed) - start git by sh # vcs\n")
+	git := event.Event{Action: event.Start, Path: "/usr/bin/git", Subcommand: "diff", Chain: []string{"/usr/bin/sh"}}
+	h.engine.events = []event.Event{git, connect("registry.npmjs.org", 443, node)}
+	if res := h.run("record", "npm", "ci"); res.code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", res.code, res.stderr)
+	}
+	want := header + "(unattributed) - connect registry.npmjs.org:443 by node\n(unattributed) - start git:* by sh # vcs\n"
+	if got := h.read("pin.lock"); got != want {
+		t.Errorf("lock = %q, want %q", got, want)
+	}
+}
+
 func TestRecordKeepsHandEditedPatterns(t *testing.T) {
 	h := newHarness(t)
 	pattern := "puppeteer postinstall write ~/.cache/puppeteer/** by sh>node # browser download"

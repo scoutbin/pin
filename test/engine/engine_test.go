@@ -269,7 +269,7 @@ func TestShellEvents(t *testing.T) {
 				return []want{
 					{Action: event.Move, Path: dir + "/a", Dest: dir + "/b", Chain: []string{sh, mv}, Exactly: 1},
 					{Action: event.Delete, Path: dir + "/b", Chain: []string{sh, rm}, Exactly: 1},
-					{Action: event.Start, Path: mv, Chain: []string{sh}, Exactly: 1},
+					{Action: event.Start, Path: mv, Subcommand: "a", Chain: []string{sh}, Exactly: 1},
 				}
 			},
 		},
@@ -288,6 +288,22 @@ func TestShellEvents(t *testing.T) {
 			script: `rm -f missing; true`,
 			wants: func(t *testing.T, dir string) []want {
 				return []want{{Action: event.Delete, Path: dir + "/missing", Absent: true}}
+			},
+		},
+		{
+			name:   "start records the subcommand by the shape rule",
+			script: `git --no-pager -C work diff; git cat-file --batch; git --version; git ./run.sh; git; true`,
+			env: func(dir string) []string {
+				return []string{"PATH=" + dir + "/bin:" + os.Getenv("PATH")}
+			},
+			setup: func(t *testing.T, dir string) { mustWrite(t, dir+"/bin/git", "#!/bin/sh\nexit 0\n", 0o755) },
+			wants: func(t *testing.T, dir string) []want {
+				git := dir + "/bin/git"
+				return []want{
+					{Action: event.Start, Path: git, Subcommand: "diff", Exactly: 1},
+					{Action: event.Start, Path: git, Subcommand: "cat-file", Exactly: 1},
+					{Action: event.Start, Path: git, Exactly: 3},
+				}
 			},
 		},
 		{
@@ -480,7 +496,7 @@ func TestEnforceDeniesWithEPERM(t *testing.T) {
 			},
 			after: func(t *testing.T, dir string) { notExists(t, dir+"/marker") },
 			wants: func(dir string) []want {
-				return []want{{Action: event.Start, Path: realPathOf("touch"), Chain: nil, Blocked: true}}
+				return []want{{Action: event.Start, Path: realPathOf("touch"), Subcommand: "marker", Chain: nil, Blocked: true}}
 			},
 		},
 	}

@@ -71,11 +71,11 @@ func shell(dir, script string) engine.Config {
 	return engine.Config{Argv: []string{"sh", "-c", script}, Dir: dir}
 }
 
-// want describes events to find. Package, Phase, PkgDir and Dest must match
+// want describes events to find. Package, Phase, PkgDir, Dest and Subcommand must match
 // exactly, Chain only when set. Exactly 0 means at least one; Absent means none.
 type want struct {
 	Action                 event.Action
-	Path, Dest             string
+	Path, Dest, Subcommand string
 	Chain                  []string
 	Package, Phase, PkgDir string
 	Blocked                bool
@@ -84,7 +84,7 @@ type want struct {
 }
 
 func (w want) matches(ev event.Event) bool {
-	return ev.Action == w.Action && ev.Path == w.Path && ev.Dest == w.Dest &&
+	return ev.Action == w.Action && ev.Path == w.Path && ev.Dest == w.Dest && ev.Subcommand == w.Subcommand &&
 		ev.Package == w.Package && ev.Phase == w.Phase && ev.PkgDir == w.PkgDir && ev.Blocked == w.Blocked &&
 		(w.Chain == nil || strings.Join(ev.Chain, ">") == strings.Join(w.Chain, ">"))
 }

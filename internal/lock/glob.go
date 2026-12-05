@@ -181,6 +181,18 @@ func compileProgram(held string) (*filePat, error) {
 	return &filePat{segs: []segment{s}}, nil
 }
 
+// startPat is a start target: a program and the subcommand it was given. An
+// empty sub matches a start without one and `*` matches any.
+type startPat struct {
+	prog *filePat
+	sub  string
+}
+
+func (p startPat) covers(o pattern) bool {
+	q, ok := o.(startPat)
+	return ok && p.prog.covers(q.prog) && (p.sub == AnySubcommand || p.sub == q.sub)
+}
+
 func solve(n, m int, step func(i, j int, rec func(int, int) bool) bool) bool {
 	memo := make([]int8, (n+1)*(m+1))
 	var rec func(i, j int) bool

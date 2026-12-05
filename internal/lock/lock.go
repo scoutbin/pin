@@ -22,25 +22,31 @@ import (
 const (
 	Unattributed   = "(unattributed)"
 	NoPhase        = "-"
-	CurrentVersion = 1
+	CurrentVersion = 2
+
+	// AnySubcommand matches a started program whatever subcommand it had,
+	// or none. It only exists in hand-written entries.
+	AnySubcommand = "*"
 
 	maxLine = 64 << 10
 )
 
 // Entry is one lock line. Package, Phase and Chain hold decoded values.
+// Subcommand is set for start entries only.
 // Target and Dest hold decoded values too, except that for file and program
 // targets a glob star is a raw `*` and a literal star or backslash is
 // escaped with a backslash (see EscapeLiteral). Network targets are written
 // as they appear in the lock.
 type Entry struct {
-	Sensitive bool
-	Package   string
-	Phase     string
-	Action    event.Action
-	Target    string
-	Dest      string
-	Chain     []string
-	Comment   string
+	Sensitive  bool
+	Package    string
+	Phase      string
+	Action     event.Action
+	Target     string
+	Dest       string
+	Subcommand string
+	Chain      []string
+	Comment    string
 }
 
 // Lock is a parsed lock. Entries must only change through Add and Prune.
@@ -82,13 +88,21 @@ func isAction(a event.Action) bool {
 }
 
 func compileTarget(a event.Action, held string) (pattern, error) {
-	switch a {
-	case event.Connect:
+	if a == event.Connect {
 		return compileNet(held)
-	case event.Start:
-		return compileProgram(held)
 	}
 	return compileFile(held)
+}
+
+func compileStart(held, sub string) (pattern, error) {
+	if sub != AnySubcommand && sub != "" && !event.ValidSubcommand(sub) {
+		return nil, errors.New("invalid subcommand")
+	}
+	p, err := compileProgram(held)
+	if err != nil {
+		return nil, err
+	}
+	return startPat{p, sub}, nil
 }
 
 func printable(s string) bool {
@@ -122,8 +136,16 @@ func compileEntry(e Entry) (compiled, error) {
 	if (e.Dest != "") != (e.Action == event.Move) {
 		return c, errors.New("only move takes a destination")
 	}
+	if e.Subcommand != "" && e.Action != event.Start {
+		return c, errors.New("only start takes a subcommand")
+	}
 	var err error
-	if c.target, err = compileTarget(e.Action, e.Target); err != nil {
+	if e.Action == event.Start {
+		c.target, err = compileStart(e.Target, e.Subcommand)
+	} else {
+		c.target, err = compileTarget(e.Action, e.Target)
+	}
+	if err != nil {
 		return c, err
 	}
 	if e.Dest != "" {
@@ -150,8 +172,15 @@ func encChain(chain []string) string {
 }
 
 func encTargets(e Entry) (target, dest string) {
-	if e.Action == event.Connect {
+	switch e.Action {
+	case event.Connect:
 		return e.Target, e.Dest
+	case event.Start:
+		target = encTargetAs(e.Target, encProgram)
+		if e.Subcommand != "" {
+			target += ":" + e.Subcommand
+		}
+		return target, ""
 	}
 	target = encTarget(e.Target)
 	if e.Dest != "" {
@@ -329,6 +358,9 @@ func (l *Lock) Prune(installed func(pkg string) bool) []Entry {
 	return gone
 }
 
+// oldestVersion is the first lock version pin still reads.
+const oldestVersion = 1
+
 func parseHeader(line string) (*Lock, error) {
 	f := strings.Split(line, " ")
 	if len(f) != 3 || f[0] != "pin-lock" {
@@ -337,7 +369,8 @@ func parseHeader(line string) (*Lock, error) {
 	if f[1] == "" || strings.Trim(f[1], "0123456789") != "" {
 		return nil, errors.New("malformed version: upgrade pin")
 	}
-	if v, _ := strconv.Atoi(f[1]); v != CurrentVersion || strings.HasPrefix(f[1], "0") {
+	v, _ := strconv.Atoi(f[1])
+	if v < oldestVersion || v > CurrentVersion || strings.HasPrefix(f[1], "0") {
 		return nil, fmt.Errorf("unsupported lock version %s: upgrade pin", f[1])
 	}
 	list, ok := strings.CutPrefix(f[2], "observed=")
@@ -354,12 +387,14 @@ func parseHeader(line string) (*Lock, error) {
 		seen[c] = true
 		obs = append(obs, c)
 	}
-	return New(obs), nil
+	l := New(obs)
+	l.Version = v
+	return l, nil
 }
 
 var conflictMarkers = []string{"<<<<<<<", "=======", ">>>>>>>", "|||||||"}
 
-func parseEntry(line string) (Entry, bool, error) {
+func parseEntry(line string, version int) (Entry, bool, error) {
 	var e Entry
 	if strings.HasPrefix(line, "#") {
 		return e, false, errors.New("full-line comments are invalid")
@@ -406,7 +441,18 @@ func parseEntry(line string) (Entry, bool, error) {
 	if e.Action == event.Connect {
 		decode = func(s string) (string, error) { return s, nil }
 	}
-	if e.Target, err = decode(f[3]); err != nil {
+	target := f[3]
+	switch {
+	case e.Action == event.Start && version < 2:
+		e.Subcommand = AnySubcommand
+	case e.Action == event.Start:
+		var hasSub bool
+		if target, e.Subcommand, hasSub = strings.Cut(target, ":"); hasSub && e.Subcommand == "" {
+			return e, false, errors.New("empty subcommand")
+		}
+		decode = decProgram
+	}
+	if e.Target, err = decode(target); err != nil {
 		return e, false, fmt.Errorf("target: %w", err)
 	}
 	if e.Action == event.Move {
@@ -451,7 +497,7 @@ func Parse(r io.Reader) (*Lock, error) {
 		if line == "" {
 			continue
 		}
-		e, marked, err := parseEntry(line)
+		e, marked, err := parseEntry(line, l.Version)
 		if err != nil {
 			return fail(err)
 		}

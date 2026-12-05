@@ -80,6 +80,8 @@ func broad(p *filePat) bool {
 
 func sensitivePattern(a event.Action, t pattern) bool {
 	switch p := t.(type) {
+	case startPat:
+		return sensitivePattern(a, p.prog)
 	case netPat:
 		if p.host == "*" || p.port == "*" {
 			return true
@@ -125,6 +127,10 @@ func ApprovableTarget(e Entry) bool {
 	}
 	for _, t := range []pattern{c.target, c.dest} {
 		switch p := t.(type) {
+		case startPat:
+			if p.sub == AnySubcommand || !approvableFile(p.prog) {
+				return false
+			}
 		case netPat:
 			if p.wild() {
 				return false

@@ -251,6 +251,7 @@ func TestApproveRejectsHostileReports(t *testing.T) {
 	wildcard := finding(t, "! (unattributed) - write ~/** by node")
 	slash := finding(t, "! (unattributed) - write /** by node")
 	host := finding(t, "! (unattributed) - connect *:443 by node")
+	anySub := finding(t, "(unattributed) - start git:* by node")
 	evil := "evil"
 	// A sensitive target whose marking was dropped is not a lock line at all.
 	unmarked := finding(t, lineS)
@@ -276,10 +277,13 @@ func TestApproveRejectsHostileReports(t *testing.T) {
 		{"forged home wildcard", marshal(t, reportOf(wildcard))},
 		{"forged root wildcard", marshal(t, reportOf(slash))},
 		{"forged host wildcard", marshal(t, reportOf(host))},
+		{"forged any subcommand", marshal(t, reportOf(anySub))},
+		{"uppercase subcommand", marshal(t, mutate(func(f *report.Finding) { f.Line = "(unattributed) - start git:Diff by node"; f.Category = "process" }))},
+		{"dotted subcommand", marshal(t, mutate(func(f *report.Finding) { f.Line = "(unattributed) - start git:a.b by node"; f.Category = "process" }))},
 		{"dropped sensitive marking", marshal(t, reportOf(unmarked))},
 		{"id of another line", marshal(t, mutate(func(f *report.Finding) { f.ID = other.ID }))},
 		{"second line smuggled", marshal(t, mutate(func(f *report.Finding) { f.Line += "\n" + lineB }))},
-		{"header as line", marshal(t, mutate(func(f *report.Finding) { f.Line = "pin-lock 1 observed=network" }))},
+		{"header as line", marshal(t, mutate(func(f *report.Finding) { f.Line = "pin-lock 2 observed=network" }))},
 		{"comment smuggled", marshal(t, mutate(func(f *report.Finding) { f.Line += " # note" }))},
 		{"line is not canonical", marshal(t, mutate(func(f *report.Finding) { f.Line = strings.Replace(f.Line, "node", `\x6eode`, 1) }))},
 		{"package disagrees with the line", marshal(t, mutate(func(f *report.Finding) { f.Package = &evil }))},

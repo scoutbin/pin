@@ -1,4 +1,4 @@
-pin-lock 1 observed=network,process,file
+pin-lock 2 observed=network,process,file
 (unattributed) - connect registry.npmjs.org:443 by node
 (unattributed) - start node by env
 (unattributed) - write $TMP/** by node
