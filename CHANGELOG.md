@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.0.1-alpha.4 - 2026-12-05
+
+record the subcommand of started programs, lock version 2
+
+- feat: record the subcommand of started programs
+
 ## v0.0.1-alpha.3 - 2026-12-05
 
 third alpha with the record, audit, enforce and approve commands
