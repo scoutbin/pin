@@ -6,6 +6,8 @@
 - feat: add `pin approve` to add selected report findings to the lock without running anything
 - feat: add `--lock`, `--report`, `--prune` and `--fail-on-findings`, and the exit codes 77, 78, 79, 125, 126 and 127
 - feat: write a `pin-report/0` JSON report, a GitHub job summary and a single JSON object on stderr with `--json`
+- feat: add an experimental macOS engine that observes process starts, file writes and sensitive reads, without network
+- fix: keep `os.Root` opens from Go programs working under pin
 - docs: document usage in Dockerfiles, GitHub Actions and for AI agents
 
 ## v0.0.1-alpha.2 - 2026-11-15
