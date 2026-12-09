@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,6 +72,23 @@ func ioctl(fd int, req uintptr, p unsafe.Pointer) error {
 			return e
 		}
 	}
+}
+
+// injectAndSend answers a call with a descriptor installed in the caller. With
+// addfdSend the kernel marks the call as answered before the caller installs
+// the descriptor. A signal that interrupts the wait for the install withdraws
+// the request but leaves the call answered, and the caller then returns 0 to
+// userspace. No signal may reach the thread until the ioctl is done.
+func injectAndSend(lfd int, add *addfd) error {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	all, prev := ^uint64(0), uint64(0)
+	const sigsetSize = 8
+	if _, _, e := unix.RawSyscall6(unix.SYS_RT_SIGPROCMASK, unix.SIG_SETMASK, uintptr(unsafe.Pointer(&all)), uintptr(unsafe.Pointer(&prev)), sigsetSize, 0, 0); e != 0 {
+		return e
+	}
+	defer unix.RawSyscall6(unix.SYS_RT_SIGPROCMASK, unix.SIG_SETMASK, uintptr(unsafe.Pointer(&prev)), 0, sigsetSize, 0, 0)
+	return ioctl(lfd, ioctlAddfd, unsafe.Pointer(add))
 }
 
 type supervisor struct {

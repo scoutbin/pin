@@ -5,6 +5,8 @@ package engine_test
 import (
 	"os"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
@@ -49,6 +51,23 @@ func hardeningHelper(op string, rest []string, res map[string]string) {
 		res["clone_parent"] = errName(e)
 		_, _, e = unix.Syscall(unix.SYS_CLONE3, 0, 0, 0)
 		res["clone3"] = errName(e)
+	case "open-storm":
+		const workers, opens = 8, 400
+		var wrong atomic.Int64
+		var wg sync.WaitGroup
+		for range workers {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for range opens {
+					if readVia(unix.Open(rest[0], unix.O_RDONLY, 0)) != rest[1] {
+						wrong.Add(1)
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		res["wrong"] = strconv.FormatInt(wrong.Load(), 10)
 	case "signal":
 		pid, _ := strconv.Atoi(rest[0])
 		res["outside"] = errName(unix.Kill(pid, unix.SIGWINCH))

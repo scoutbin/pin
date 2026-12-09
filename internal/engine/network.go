@@ -272,7 +272,7 @@ func handleSocket(c *call) {
 	if typ&unix.SOCK_CLOEXEC != 0 {
 		add.NewFlags = unix.O_CLOEXEC
 	}
-	switch err := ioctl(c.s.lfd, ioctlAddfd, unsafe.Pointer(&add)); err {
+	switch err := injectAndSend(c.s.lfd, &add); err {
 	case nil:
 	case unix.ENOENT:
 		n.remove(st.Ino)

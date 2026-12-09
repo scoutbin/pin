@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unsafe"
 
 	"golang.org/x/sys/unix"
 
@@ -303,7 +302,7 @@ func handleOpen(c *call) {
 	}
 	var injected error
 	c.s.report(func() error {
-		injected = ioctl(c.s.lfd, ioctlAddfd, unsafe.Pointer(&add))
+		injected = injectAndSend(c.s.lfd, &add)
 		return injected
 	}, ev)
 	if injected != nil && injected != unix.ENOENT {

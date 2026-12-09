@@ -220,6 +220,32 @@ func TestDeniedOpenHasNoSideEffects(t *testing.T) {
 	}
 }
 
+// A signal that reaches the supervisor while it injects a descriptor must not
+// leave the caller with the wrong one.
+func TestInjectedDescriptorSurvivesSignalsToTheSupervisor(t *testing.T) {
+	dir := workdir(t)
+	mustWrite(t, dir+"/f.txt", "payload\n", 0o644)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				syscall.Kill(os.Getpid(), syscall.SIGURG)
+			}
+		}
+	}()
+	got, _ := helperRun(t, dir, allow, "open-storm", dir+"/f.txt", "payload")
+	close(stop)
+	<-done
+	if got["wrong"] != "0" {
+		t.Errorf("%s of the opens returned a descriptor for another file", got["wrong"])
+	}
+}
+
 func TestDescriptorPathsResolveInTheCallersContext(t *testing.T) {
 	for _, mode := range []string{"devfd", "procself"} {
 		t.Run(mode, func(t *testing.T) {
