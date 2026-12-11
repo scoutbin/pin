@@ -3,6 +3,7 @@ package app_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -335,6 +336,9 @@ func TestRecordRefusesAMissingLockDirectory(t *testing.T) {
 }
 
 func TestRecordKeepsTheLockMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports only the read-only bit, not Unix permission bits")
+	}
 	testcases := []struct {
 		name     string
 		existing os.FileMode // 0 means no lock yet
