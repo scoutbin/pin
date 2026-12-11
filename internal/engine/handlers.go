@@ -68,13 +68,23 @@ func syscallTable() map[uint32]*spec {
 	return t
 }
 
+// dirLink is the /proc link to the directory a relative path of o resolves
+// against: the cwd, or the directory fd operand.
+func (c *call) dirLink(o operand) string {
+	if o.dirfd != none && int32(c.arg(o.dirfd)) != unix.AT_FDCWD {
+		return c.fdLink(o.dirfd)
+	}
+	return "/proc/" + strconv.Itoa(c.t.tid) + "/cwd"
+}
+
+// fdLink is the /proc link to the descriptor held in argument arg.
+func (c *call) fdLink(a arg) string {
+	return "/proc/" + strconv.Itoa(c.t.tid) + "/fd/" + strconv.Itoa(int(int32(c.arg(a))))
+}
+
 // base is the directory a relative path of o resolves against.
 func (c *call) base(o operand) (string, error) {
-	link := "/proc/" + strconv.Itoa(c.t.tid) + "/cwd"
-	if o.dirfd != none && int32(c.arg(o.dirfd)) != unix.AT_FDCWD {
-		link = "/proc/" + strconv.Itoa(c.t.tid) + "/fd/" + strconv.Itoa(int(int32(c.arg(o.dirfd))))
-	}
-	p, err := os.Readlink(link)
+	p, err := os.Readlink(c.dirLink(o))
 	if err == nil && !filepath.IsAbs(p) {
 		err = unix.ENOTDIR
 	}
@@ -196,7 +206,7 @@ func handleExec(c *call) {
 	}
 	var abs string
 	if raw == "" && sp.flags != none && c.arg(sp.flags)&unix.AT_EMPTY_PATH != 0 {
-		abs = "/proc/" + strconv.Itoa(c.t.tid) + "/fd/" + strconv.Itoa(int(int32(c.arg(sp.src.dirfd))))
+		abs = c.fdLink(sp.src.dirfd)
 	} else if abs, err = c.resolve(sp.src, raw); err != nil {
 		c.cont()
 		return
@@ -255,7 +265,7 @@ func (c *call) procPath(p string) string {
 		{"/dev/stdout", "/proc/" + tid + "/fd/1"},
 		{"/dev/stderr", "/proc/" + tid + "/fd/2"},
 	} {
-		if clean == a.from || strings.HasPrefix(clean, a.from+"/") {
+		if under(clean, a.from) {
 			return a.to + clean[len(a.from):]
 		}
 	}

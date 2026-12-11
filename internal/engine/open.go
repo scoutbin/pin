@@ -160,11 +160,7 @@ func handleOpen(c *call) {
 	needBase := !filepath.IsAbs(raw) || (a.how && a.resolve&resolveInRoot != 0)
 	base, basePath := unix.AT_FDCWD, ""
 	if needBase {
-		link := "/proc/" + strconv.Itoa(c.t.tid) + "/cwd"
-		if sp.src.dirfd != none && int32(c.arg(sp.src.dirfd)) != unix.AT_FDCWD {
-			link = "/proc/" + strconv.Itoa(c.t.tid) + "/fd/" + strconv.Itoa(int(int32(c.arg(sp.src.dirfd))))
-		}
-		base, err = unix.Open(link, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		base, err = unix.Open(c.dirLink(sp.src), unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 		switch errnoOf(err) {
 		case 0:
 			defer unix.Close(base)

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -259,7 +260,8 @@ func (a sortKey) less(b sortKey) bool {
 	return a.chain < b.chain
 }
 
-func sortEntries(entries []Entry) {
+// SortEntries orders entries in place by the canonical sort key.
+func SortEntries(entries []Entry) {
 	type keyed struct {
 		k sortKey
 		e Entry
@@ -282,8 +284,8 @@ func (l *Lock) Bytes() []byte {
 		cats = append(cats, string(c))
 	}
 	fmt.Fprintf(&b, "pin-lock %d observed=%s\n", CurrentVersion, strings.Join(cats, ","))
-	entries := append([]Entry(nil), l.Entries...)
-	sortEntries(entries)
+	entries := slices.Clone(l.Entries)
+	SortEntries(entries)
 	for _, e := range entries {
 		b.WriteString(Line(e))
 		b.WriteByte('\n')
@@ -379,7 +381,7 @@ func parseHeader(line string) (*Lock, error) {
 	}
 	var obs []event.Category
 	seen := map[event.Category]bool{}
-	for _, s := range strings.Split(list, ",") {
+	for s := range strings.SplitSeq(list, ",") {
 		c := event.Category(s)
 		if _, known := categoryRank[c]; !known || seen[c] {
 			return nil, fmt.Errorf("invalid observed category %q", s)
@@ -460,7 +462,7 @@ func parseEntry(line string, version int) (Entry, bool, error) {
 			return e, false, fmt.Errorf("destination: %w", err)
 		}
 	}
-	for _, tok := range strings.Split(f[want-1], ">") {
+	for tok := range strings.SplitSeq(f[want-1], ">") {
 		m, err := decValue(tok)
 		if err != nil {
 			return e, false, fmt.Errorf("chain: %w", err)
@@ -525,7 +527,7 @@ func Parse(r io.Reader) (*Lock, error) {
 		n = 1
 		return fail(errors.New("missing header: upgrade pin"))
 	}
-	sortEntries(l.Entries)
+	SortEntries(l.Entries)
 	l.reindex()
 	return l, nil
 }

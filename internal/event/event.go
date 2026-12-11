@@ -86,4 +86,3 @@ type Coverage struct {
 }
 
 // Full reports whether every category was observed.
-func (c Coverage) Full() bool { return c.Network && c.File && c.Process }

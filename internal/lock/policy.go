@@ -1,7 +1,8 @@
 package lock
 
 import (
-	"sort"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,12 +32,7 @@ func WritePrefixes(l *Lock) []string {
 			set[Rooted(p.root, parts)] = true
 		}
 	}
-	out := make([]string, 0, len(set))
-	for s := range set {
-		out = append(out, s)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(set))
 }
 
 // Ports returns the TCP connect ports of the lock. any is set when a `*`
@@ -58,9 +54,5 @@ func Ports(l *Lock) (ports []uint16, any bool) {
 		n, _ := strconv.ParseUint(p.port, 10, 16)
 		set[uint16(n)] = true
 	}
-	for n := range set {
-		ports = append(ports, n)
-	}
-	sort.Slice(ports, func(i, j int) bool { return ports[i] < ports[j] })
-	return ports, any
+	return slices.Sorted(maps.Keys(set)), any
 }

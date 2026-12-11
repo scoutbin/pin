@@ -332,7 +332,7 @@ func ValidHostname(h string) bool {
 		return false
 	}
 	digits := true
-	for _, label := range strings.Split(h, ".") {
+	for label := range strings.SplitSeq(h, ".") {
 		if label == "" {
 			return false
 		}

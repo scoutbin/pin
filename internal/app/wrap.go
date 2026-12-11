@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/scoutbin/pin/internal/engine"
@@ -167,20 +168,11 @@ func realPath(p string) string {
 func unobserved(l *lock.Lock) []string {
 	var out []string
 	for _, c := range event.Categories {
-		if !has(l.Observed, c) {
+		if !slices.Contains(l.Observed, c) {
 			out = append(out, string(c))
 		}
 	}
 	return out
-}
-
-func has(list []event.Category, c event.Category) bool {
-	for _, x := range list {
-		if x == c {
-			return true
-		}
-	}
-	return false
 }
 
 // judge normalises ev. Events pin does not record (omitted paths, reads that
@@ -326,7 +318,9 @@ func (s *session) findings() []report.Finding {
 		reportArg = defaultReport
 	}
 	out := make([]report.Finding, 0, len(s.found))
-	for _, e := range sortEntries(s.found) {
+	sorted := slices.Clone(s.found)
+	lock.SortEntries(sorted)
+	for _, e := range sorted {
 		f := report.Finding{
 			ID: lock.ID(e), Line: lock.Line(e), Category: string(e.Action.Category()),
 			Sensitive: lock.Sensitive(e), Chain: e.Chain,
@@ -343,25 +337,6 @@ func (s *session) findings() []report.Finding {
 		out = append(out, f)
 	}
 	return report.SortedBySensitivity(out)
-}
-
-// sortEntries orders entries by the lock's sort key, which only the lock
-// writer exposes.
-func sortEntries(entries []lock.Entry) []lock.Entry {
-	l := lock.New(nil)
-	l.Entries = entries
-	byLine := make(map[string]lock.Entry, len(entries))
-	for _, e := range entries {
-		byLine[lock.Line(e)] = e
-	}
-	_, body, _ := strings.Cut(string(l.Bytes()), "\n")
-	out := make([]lock.Entry, 0, len(entries))
-	for _, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
-		if e, ok := byLine[line]; ok {
-			out = append(out, e)
-		}
-	}
-	return out
 }
 
 func (s *session) recorded(res engine.Result, lockAbs string) error {
