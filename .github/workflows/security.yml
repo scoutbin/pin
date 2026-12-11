@@ -9,4 +9,4 @@ permissions:
   contents: read
 jobs:
   security:
-    uses: scoutbin/spine/.github/workflows/security.yml@22360fa38493a26a4a953f64788337124d3f73e4 # v0.0.0-20261211130449-22360fa38493
+    uses: scoutbin/spine/.github/workflows/security.yml@ee2f2bdfc95abfefd6da97fc6432dc8a84dd0478 # v0.0.0-20261211134130-ee2f2bdfc95a
