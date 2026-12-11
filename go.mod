@@ -1,9 +1,9 @@
 module github.com/scoutbin/pin
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/scoutbin/spine v0.0.0-20261204184800-21f2426d5c69
+	github.com/scoutbin/spine v0.0.0-20261211130449-22360fa38493
 	golang.org/x/sys v0.50.0
 )
 
