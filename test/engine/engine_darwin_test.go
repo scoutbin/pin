@@ -224,3 +224,31 @@ func TestRunConcurrentRunsStaySeparate(t *testing.T) {
 		})
 	}
 }
+
+func TestRunIgnoresMarkerReadsOfTheCommand(t *testing.T) {
+	work, home := workdir(t), workdir(t)
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := program(t, `
+cat `+tmp+`/pin-*/end > /dev/null
+sleep 2
+echo late > "$WORK/late.txt"
+`)
+	var events []event.Event
+	res, err := engine.Run(context.Background(), engine.Config{
+		Argv:           []string{script},
+		Dir:            work,
+		Env:            []string{"PATH=/usr/bin:/bin", "HOME=" + home, "WORK=" + work},
+		OnEvent:        func(ev event.Event) { events = append(events, ev) },
+		SensitiveFiles: []string{tmp + "/pin-*/end"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode != 0 {
+		t.Errorf("exit code = %d", res.ExitCode)
+	}
+	assertEvents(t, events, []want{{Action: event.Write, Path: work + "/late.txt"}})
+}

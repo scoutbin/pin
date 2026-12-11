@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -330,5 +331,39 @@ func TestRecordRefusesAMissingLockDirectory(t *testing.T) {
 	res := h.run("record", "--lock", "missing/pin.lock", "npm", "ci")
 	if res.code != 125 || h.engine.calls != 0 || !strings.HasSuffix(res.stderr, "run: pin record --lock missing/pin.lock npm ci\n") {
 		t.Errorf("exit code %d, calls %d, stderr %q", res.code, h.engine.calls, res.stderr)
+	}
+}
+
+func TestRecordKeepsTheLockMode(t *testing.T) {
+	testcases := []struct {
+		name     string
+		existing os.FileMode // 0 means no lock yet
+		want     os.FileMode
+	}{
+		{"new lock", 0, 0o644},
+		{"stricter lock stays strict", 0o600, 0o600},
+		{"wider lock stays wider", 0o664, 0o664},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			if tc.existing != 0 {
+				h.lock()
+				if err := os.Chmod(h.path("pin.lock"), tc.existing); err != nil {
+					t.Fatal(err)
+				}
+			}
+			h.engine.events = postinstall(h)
+			if res := h.run("record", "npm", "ci"); res.code != 0 {
+				t.Fatalf("exit code = %d, stderr: %s", res.code, res.stderr)
+			}
+			st, err := os.Stat(h.path("pin.lock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := st.Mode().Perm(); got != tc.want {
+				t.Errorf("mode = %o, want %o", got, tc.want)
+			}
+		})
 	}
 }

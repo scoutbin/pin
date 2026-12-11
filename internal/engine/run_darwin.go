@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -25,6 +26,7 @@ const (
 	logTool         = "/usr/bin/log"
 	attachTimeout   = 15 * time.Second
 	attachRetry     = 100 * time.Millisecond
+	touchTimeout    = 5 * time.Second
 	drainTimeout    = 10 * time.Second
 	maxLogLineBytes = 1 << 20
 )
@@ -166,10 +168,28 @@ func lookPath(name string, env []string, dir string) (string, error) {
 }
 
 // markers are files whose sandboxed read tells the reader that the stream has
-// reached a point in time. The directory name is random, so the command
-// cannot forge them without knowing the run's temporary path.
+// reached a point in time. The command can read them too, so only reports
+// from the helper processes that touch starts count.
 type markers struct {
 	dir, start, end string
+	helpers         *pidSet
+}
+
+type pidSet struct {
+	mu   sync.Mutex
+	pids map[int]bool
+}
+
+func (s *pidSet) add(pid int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pids[pid] = true
+}
+
+func (s *pidSet) has(pid int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pids[pid]
 }
 
 func newMarkers() (markers, error) {
@@ -177,7 +197,7 @@ func newMarkers() (markers, error) {
 	if err != nil {
 		return markers{}, err
 	}
-	m := markers{dir: realPath(dir)}
+	m := markers{dir: realPath(dir), helpers: &pidSet{pids: map[int]bool{}}}
 	m.start, m.end = filepath.Join(m.dir, "start"), filepath.Join(m.dir, "end")
 	for _, f := range []string{m.start, m.end} {
 		if err := os.WriteFile(f, nil, 0o600); err != nil {
@@ -190,7 +210,14 @@ func newMarkers() (markers, error) {
 
 // touch makes the kernel report a read of file from a sandboxed process.
 func (m markers) touch(file string) {
-	exec.Command(sandboxExec, "-p", markerProfile(m.dir), "/bin/cat", file).Run()
+	ctx, cancel := context.WithTimeout(context.Background(), touchTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, sandboxExec, "-p", markerProfile(m.dir), "/bin/cat", file)
+	if cmd.Start() != nil {
+		return
+	}
+	m.helpers.add(cmd.Process.Pid)
+	cmd.Wait()
 }
 
 // logStream is a running `log stream` and the reader of its output.
@@ -247,13 +274,13 @@ func (s *logStream) read(out io.Reader, m markers, onEvent func(event.Event)) {
 			s.overload = true
 		}
 		switch {
-		case r.op == "file-read-data" && r.path == m.start:
+		case r.op == "file-read-data" && r.path == m.start && m.helpers.has(r.pid):
 			if !started {
 				started = true
 				close(s.started)
 			}
 			continue
-		case r.op == "file-read-data" && r.path == m.end:
+		case r.op == "file-read-data" && r.path == m.end && m.helpers.has(r.pid):
 			close(s.finished)
 			return
 		}
