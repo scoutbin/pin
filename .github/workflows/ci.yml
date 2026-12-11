@@ -4,12 +4,27 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+permissions:
+  contents: read
+# Superseded pull request runs are cancelled. Pushes to main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    permissions:
-      contents: read
-    uses: scoutbin/spine/.github/workflows/go-ci.yml@21f2426d5c693949af4ba4f9ab80e76db70484b8 # v0.0.0-20261204184800-21f2426d5c69
+    uses: scoutbin/spine/.github/workflows/go-ci.yml@22360fa38493a26a4a953f64788337124d3f73e4 # v0.0.0-20261211130449-22360fa38493
   format:
-    permissions:
-      contents: read
-    uses: scoutbin/spine/.github/workflows/node-ci.yml@21f2426d5c693949af4ba4f9ab80e76db70484b8 # v0.0.0-20261204184800-21f2426d5c69
+    uses: scoutbin/spine/.github/workflows/node-ci.yml@22360fa38493a26a4a953f64788337124d3f73e4 # v0.0.0-20261211130449-22360fa38493
+  security:
+    uses: scoutbin/spine/.github/workflows/security.yml@22360fa38493a26a4a953f64788337124d3f73e4 # v0.0.0-20261211130449-22360fa38493
+  workflow-lint:
+    uses: scoutbin/spine/.github/workflows/workflow-lint.yml@22360fa38493a26a4a953f64788337124d3f73e4 # v0.0.0-20261211130449-22360fa38493
+  ci-ok:
+    if: always()
+    needs: [ci, format, security, workflow-lint]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      RESULTS: ${{ join(needs.*.result, ' ') }}
+    steps:
+      - run: case " $RESULTS " in *" failure "* | *" cancelled "*) echo "::error::a job did not pass ($RESULTS)"; exit 1 ;; esac
