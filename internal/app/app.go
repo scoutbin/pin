@@ -93,6 +93,9 @@ func writeFile(path string, data []byte) error {
 		}
 		err = f.Chmod(mode)
 	}
+	if err == nil {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
