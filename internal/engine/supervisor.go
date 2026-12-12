@@ -5,10 +5,8 @@ package engine
 import (
 	"bytes"
 	"errors"
-	"os"
 	"runtime"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -342,20 +340,25 @@ type task struct {
 
 func readTask(tid uint32) (task, error) {
 	t := task{tid: int(tid), umask: 0o022}
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(t.tid) + "/status")
+	var stack [4096]byte
+	b, err := readProc("/proc/"+strconv.Itoa(t.tid)+"/status", stack[:0])
 	if err != nil {
 		return t, err
 	}
-	for line := range strings.Lines(string(b)) {
-		k, v, _ := strings.Cut(line, ":")
-		v = strings.TrimSpace(v)
-		switch k {
+	for len(b) > 0 {
+		var line []byte
+		line, b, _ = bytes.Cut(b, []byte{'\n'})
+		k, v, _ := bytes.Cut(line, []byte{':'})
+		v = bytes.TrimSpace(v)
+		switch string(k) {
 		case "Tgid":
-			t.tgid, _ = strconv.Atoi(v)
+			n, _ := parseUint(v, 10)
+			t.tgid = int(n)
 		case "PPid":
-			t.ppid, _ = strconv.Atoi(v)
+			n, _ := parseUint(v, 10)
+			t.ppid = int(n)
 		case "Umask":
-			if m, err := strconv.ParseUint(v, 8, 32); err == nil {
+			if m, ok := parseUint(v, 8); ok {
 				t.umask = uint32(m)
 			}
 		}
@@ -368,6 +371,45 @@ func readTask(tid uint32) (task, error) {
 	return t, err
 }
 
+// readProc reads a whole /proc file into buf, growing it when needed.
+func readProc(name string, buf []byte) ([]byte, error) {
+	fd, err := unix.Open(name, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer unix.Close(fd)
+	for {
+		if len(buf) == cap(buf) {
+			buf = append(buf, 0)[:len(buf)]
+		}
+		n, err := unix.Read(fd, buf[len(buf):cap(buf)])
+		switch {
+		case err == unix.EINTR:
+		case err != nil:
+			return nil, err
+		case n == 0:
+			return buf, nil
+		default:
+			buf = buf[:len(buf)+n]
+		}
+	}
+}
+
+func parseUint(b []byte, base uint64) (uint64, bool) {
+	if len(b) == 0 {
+		return 0, false
+	}
+	var n uint64
+	for _, c := range b {
+		d := uint64(c - '0')
+		if d >= base || n > (1<<63)/base {
+			return 0, false
+		}
+		n = n*base + d
+	}
+	return n, true
+}
+
 type stat struct {
 	state byte
 	ppid  int
@@ -376,7 +418,8 @@ type stat struct {
 }
 
 func readStat(pid int) (stat, error) {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	var stack [1024]byte
+	b, err := readProc("/proc/"+strconv.Itoa(pid)+"/stat", stack[:0])
 	if err != nil {
 		return stat{}, err
 	}
@@ -384,13 +427,30 @@ func readStat(pid int) (stat, error) {
 	if open < 0 || closing < open {
 		return stat{}, errors.New("malformed stat")
 	}
-	f := strings.Fields(string(b[closing+1:]))
-	if len(f) < 20 {
-		return stat{}, errors.New("short stat")
+	var state, ppid, start []byte
+	rest := b[closing+1:]
+	for i := 0; ; i++ {
+		rest = bytes.TrimLeft(rest, " ")
+		if len(rest) == 0 {
+			return stat{}, errors.New("short stat")
+		}
+		f, next, _ := bytes.Cut(rest, []byte{' '})
+		switch i {
+		case 0:
+			state = f
+		case 1:
+			ppid = f
+		case 19:
+			start = f
+		}
+		if i == 19 {
+			break
+		}
+		rest = next
 	}
-	ppid, _ := strconv.Atoi(f[1])
-	start, _ := strconv.ParseUint(f[19], 10, 64)
-	return stat{state: f[0][0], ppid: ppid, start: start, comm: string(b[open+1 : closing])}, nil
+	p, _ := parseUint(ppid, 10)
+	st, _ := parseUint(start, 10)
+	return stat{state: state[0], ppid: int(p), start: st, comm: string(b[open+1 : closing])}, nil
 }
 
 // readMem reads n bytes of another process one page at a time, so a range that
