@@ -191,17 +191,24 @@ func encTargets(e Entry) (target, dest string) {
 }
 
 func matchKey(e Entry) string {
-	return enc(e.Package) + " " + enc(e.Phase) + " " + string(e.Action) + " " + encChain(e.Chain)
+	return joinMatchKey(enc(e.Package), enc(e.Phase), e.Action, encChain(e.Chain))
+}
+
+func joinMatchKey(pkg, phase string, a event.Action, chain string) string {
+	return pkg + " " + phase + " " + string(a) + " " + chain
 }
 
 // canonical is the lock line without marking and comment.
 func canonical(e Entry) string {
-	t, d := encTargets(e)
-	f := []string{enc(e.Package), enc(e.Phase), string(e.Action), t}
-	if d != "" {
-		f = append(f, d)
+	return keyOf(e).canonical(e.Action)
+}
+
+func (k sortKey) canonical(a event.Action) string {
+	f := []string{k.pkg, k.phase, string(a), k.target}
+	if k.dest != "" {
+		f = append(f, k.dest)
 	}
-	return strings.Join(append(f, "by", encChain(e.Chain)), " ")
+	return strings.Join(append(f, "by", k.chain), " ")
 }
 
 // Line returns the lock line of e, marked when e is sensitive.
@@ -396,48 +403,49 @@ func parseHeader(line string) (*Lock, error) {
 
 var conflictMarkers = []string{"<<<<<<<", "=======", ">>>>>>>", "|||||||"}
 
-func parseEntry(line string, version int) (Entry, bool, error) {
+func parseEntry(line string, version int) (Entry, compiled, bool, error) {
 	var e Entry
+	var c compiled
 	if strings.HasPrefix(line, "#") {
-		return e, false, errors.New("full-line comments are invalid")
+		return e, c, false, errors.New("full-line comments are invalid")
 	}
 	for _, m := range conflictMarkers {
 		if strings.HasPrefix(line, m) {
-			return e, false, errors.New("unresolved merge conflict")
+			return e, c, false, errors.New("unresolved merge conflict")
 		}
 	}
 	body := line
 	if i := strings.IndexByte(line, '#'); i >= 0 {
 		if i == 0 || line[i-1] != ' ' || i+2 >= len(line) || line[i+1] != ' ' {
-			return e, false, errors.New("malformed comment")
+			return e, c, false, errors.New("malformed comment")
 		}
 		body, e.Comment = line[:i-1], line[i+2:]
 	}
 	body, marked := strings.CutPrefix(body, "! ")
 	f := strings.Split(body, " ")
 	if len(f) < 6 {
-		return e, false, errors.New("wrong field count")
+		return e, c, false, errors.New("wrong field count")
 	}
 	e.Action = event.Action(f[2])
 	if !isAction(e.Action) {
-		return e, false, fmt.Errorf("unknown action %q", f[2])
+		return e, c, false, fmt.Errorf("unknown action %q", f[2])
 	}
 	want := 6
 	if e.Action == event.Move {
 		want = 7
 	}
 	if len(f) != want {
-		return e, false, errors.New("wrong field count")
+		return e, c, false, errors.New("wrong field count")
 	}
 	if f[want-2] != "by" {
-		return e, false, errors.New(`expected "by"`)
+		return e, c, false, errors.New(`expected "by"`)
 	}
 	var err error
 	if e.Package, err = decValue(f[0]); err != nil {
-		return e, false, fmt.Errorf("package: %w", err)
+		return e, c, false, fmt.Errorf("package: %w", err)
 	}
 	if e.Phase, err = decValue(f[1]); err != nil {
-		return e, false, fmt.Errorf("phase: %w", err)
+		return e, c, false, fmt.Errorf("phase: %w", err)
 	}
 	decode := decTarget
 	if e.Action == event.Connect {
@@ -450,29 +458,29 @@ func parseEntry(line string, version int) (Entry, bool, error) {
 	case e.Action == event.Start:
 		var hasSub bool
 		if target, e.Subcommand, hasSub = strings.Cut(target, ":"); hasSub && e.Subcommand == "" {
-			return e, false, errors.New("empty subcommand")
+			return e, c, false, errors.New("empty subcommand")
 		}
 		decode = decProgram
 	}
 	if e.Target, err = decode(target); err != nil {
-		return e, false, fmt.Errorf("target: %w", err)
+		return e, c, false, fmt.Errorf("target: %w", err)
 	}
 	if e.Action == event.Move {
 		if e.Dest, err = decode(f[4]); err != nil {
-			return e, false, fmt.Errorf("destination: %w", err)
+			return e, c, false, fmt.Errorf("destination: %w", err)
 		}
 	}
 	for tok := range strings.SplitSeq(f[want-1], ">") {
 		m, err := decValue(tok)
 		if err != nil {
-			return e, false, fmt.Errorf("chain: %w", err)
+			return e, c, false, fmt.Errorf("chain: %w", err)
 		}
 		e.Chain = append(e.Chain, m)
 	}
-	if _, err := compileEntry(e); err != nil {
-		return e, false, err
+	if c, err = compileEntry(e); err != nil {
+		return e, c, false, err
 	}
-	return e, marked, nil
+	return e, c, marked, nil
 }
 
 // Parse reads a lock strictly. Any defect rejects the whole lock.
@@ -480,6 +488,7 @@ func Parse(r io.Reader) (*Lock, error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 4096), maxLine+2)
 	var l *Lock
+	var parsed []parsedEntry
 	comments := map[string]string{}
 	n := 0
 	fail := func(err error) (*Lock, error) { return nil, fmt.Errorf("line %d: %w", n, err) }
@@ -499,22 +508,23 @@ func Parse(r io.Reader) (*Lock, error) {
 		if line == "" {
 			continue
 		}
-		e, marked, err := parseEntry(line, l.Version)
+		e, c, marked, err := parseEntry(line, l.Version)
 		if err != nil {
 			return fail(err)
 		}
-		if e.Sensitive = Sensitive(e); e.Sensitive && !marked {
+		if e.Sensitive = sensitiveCompiled(e.Action, c); e.Sensitive && !marked {
 			return fail(errors.New("sensitive entry lacks the ! marking"))
 		}
-		k := canonical(e)
-		if prev, dup := comments[k]; dup {
+		k := keyOf(e)
+		canon := k.canonical(e.Action)
+		if prev, dup := comments[canon]; dup {
 			if prev != e.Comment {
 				return fail(errors.New("duplicate entry with a different comment"))
 			}
 			continue
 		}
-		comments[k] = e.Comment
-		l.Entries = append(l.Entries, e)
+		comments[canon] = e.Comment
+		parsed = append(parsed, parsedEntry{e, c, k})
 	}
 	if err := sc.Err(); err != nil {
 		n++
@@ -527,7 +537,18 @@ func Parse(r io.Reader) (*Lock, error) {
 		n = 1
 		return fail(errors.New("missing header: upgrade pin"))
 	}
-	SortEntries(l.Entries)
-	l.reindex()
+	sort.SliceStable(parsed, func(i, j int) bool { return parsed[i].k.less(parsed[j].k) })
+	l.idx = make(map[string][]compiled, len(parsed))
+	for _, p := range parsed {
+		l.Entries = append(l.Entries, p.e)
+		m := joinMatchKey(p.k.pkg, p.k.phase, p.e.Action, p.k.chain)
+		l.idx[m] = append(l.idx[m], p.c)
+	}
 	return l, nil
+}
+
+type parsedEntry struct {
+	e Entry
+	c compiled
+	k sortKey
 }

@@ -115,7 +115,11 @@ func Sensitive(e Entry) bool {
 	if err != nil {
 		return true
 	}
-	return sensitivePattern(e.Action, c.target) || (c.dest != nil && sensitivePattern(e.Action, c.dest))
+	return sensitiveCompiled(e.Action, c)
+}
+
+func sensitiveCompiled(a event.Action, c compiled) bool {
+	return sensitivePattern(a, c.target) || (c.dest != nil && sensitivePattern(a, c.dest))
 }
 
 // ApprovableTarget reports whether every target of e is a literal or exactly
