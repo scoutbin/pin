@@ -380,6 +380,15 @@ func TestAttribution(t *testing.T) {
 			},
 		},
 		{
+			name:   "environment spanning several pages",
+			pkgDir: "node_modules/foo",
+			script: `i=0; while [ $i -lt 200 ]; do export PAD$i=$(printf '%090d' $i); i=$((i+1)); done; cd node_modules/foo && npm_package_name=foo npm_lifecycle_event=postinstall sh -c 'echo x > marker; true'; true`,
+			wants: func(t *testing.T, dir string) []want {
+				p := dir + "/node_modules/foo"
+				return []want{{Action: event.Write, Path: p + "/marker", Package: "foo", Phase: "postinstall", PkgDir: p, Exactly: 1}}
+			},
+		},
+		{
 			name:   "scoped package",
 			pkgDir: "node_modules/@s/foo",
 			script: `cd node_modules/@s/foo && npm_package_name=@s/foo npm_lifecycle_event=install sh -c 'echo x > marker; true'; true`,

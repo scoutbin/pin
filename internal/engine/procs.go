@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"golang.org/x/sys/unix"
 )
 
 const maxAncestors = 64
@@ -188,18 +191,78 @@ func (pt *procTable) candidate(c *call, envp uint64) *attribution {
 	return nil
 }
 
+// memWindow caches the rest of a page of another process, so reading
+// consecutive pointers or packed strings costs one call per page. A page that
+// starts readable is readable to its end, so reading ahead never faults.
+type memWindow struct {
+	pid  int
+	base uint64
+	n    int
+	buf  [4096]byte
+}
+
+// at returns the cached bytes from addr to the end of its page, reading them
+// first when addr is not cached.
+func (w *memWindow) at(addr uint64) ([]byte, error) {
+	if addr >= w.base && addr-w.base < uint64(w.n) {
+		return w.buf[addr-w.base : w.n], nil
+	}
+	n := len(w.buf) - int(addr%uint64(len(w.buf)))
+	local := []unix.Iovec{{Base: &w.buf[0]}}
+	local[0].SetLen(n)
+	got, err := unix.ProcessVMReadv(w.pid, local, []unix.RemoteIovec{{Base: uintptr(addr), Len: n}}, 0)
+	w.base, w.n = addr, max(got, 0)
+	if w.n == 0 {
+		if err == nil {
+			err = unix.EFAULT
+		}
+		return nil, err
+	}
+	return w.buf[:w.n], nil
+}
+
+func (w *memWindow) pointer(addr uint64) (uint64, error) {
+	b, err := w.at(addr)
+	if err != nil {
+		return 0, err
+	}
+	if len(b) < 8 {
+		if b, err = readMem(w.pid, addr, 8); err != nil || len(b) < 8 {
+			return 0, unix.EFAULT
+		}
+	}
+	return binary.NativeEndian.Uint64(b), nil
+}
+
+// cstring reads a NUL-terminated string of at most limit bytes.
+func (w *memWindow) cstring(addr uint64, limit int) (string, error) {
+	if addr == 0 {
+		return "", unix.EFAULT
+	}
+	var out []byte
+	for len(out) < limit {
+		b, err := w.at(addr + uint64(len(out)))
+		if err != nil {
+			return "", err
+		}
+		b = b[:min(len(b), limit-len(out))]
+		if i := bytes.IndexByte(b, 0); i >= 0 {
+			return string(append(out, b[:i]...)), nil
+		}
+		out = append(out, b...)
+	}
+	return "", unix.ENAMETOOLONG
+}
+
 func execEnv(pid int, envp uint64) (name, phase string) {
 	const maxEnv = 4096
+	ptrs, strs := &memWindow{pid: pid}, &memWindow{pid: pid}
 	for i := 0; i < maxEnv && envp != 0; i++ {
-		b, err := readMem(pid, envp+uint64(i*8), 8)
-		if err != nil || len(b) < 8 {
+		ptr, err := ptrs.pointer(envp + uint64(i*8))
+		if err != nil || ptr == 0 {
 			return
 		}
-		ptr := binary.NativeEndian.Uint64(b)
-		if ptr == 0 {
-			return
-		}
-		s, err := readString(pid, ptr, 1024)
+		s, err := strs.cstring(ptr, 1024)
 		if err != nil {
 			continue
 		}
@@ -219,17 +282,14 @@ func execEnv(pid int, envp uint64) (name, phase string) {
 // Arguments past the caps are left out, and an unreadable one ends the list.
 func execArgv(pid int, argvp uint64) []string {
 	const maxArgs, maxArg = 64, 256
+	ptrs, strs := &memWindow{pid: pid}, &memWindow{pid: pid}
 	var argv []string
 	for i := 0; i < maxArgs && argvp != 0; i++ {
-		b, err := readMem(pid, argvp+uint64(i*8), 8)
-		if err != nil || len(b) < 8 {
+		ptr, err := ptrs.pointer(argvp + uint64(i*8))
+		if err != nil || ptr == 0 {
 			break
 		}
-		ptr := binary.NativeEndian.Uint64(b)
-		if ptr == 0 {
-			break
-		}
-		s, err := readString(pid, ptr, maxArg)
+		s, err := strs.cstring(ptr, maxArg)
 		if err != nil {
 			break
 		}
