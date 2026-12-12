@@ -219,8 +219,8 @@ func TestRecordWritesNothingWhenIncomplete(t *testing.T) {
 				h.engine.res = tc.res
 				h.engine.events = []event.Event{connect("evil.example.net", 443, node)}
 				res := h.run("record", "--report", "r.json", "npm", "ci")
-				if res.code != tc.res.ExitCode {
-					t.Errorf("exit code = %d, want the command's %d", res.code, tc.res.ExitCode)
+				if res.code != 79 {
+					t.Errorf("exit code = %d, want 79", res.code)
 				}
 				if existing && h.read("pin.lock") != before {
 					t.Errorf("lock changed")

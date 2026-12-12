@@ -366,6 +366,7 @@ func (s *session) recorded(res engine.Result, lockAbs string) error {
 	if len(reasons) > 0 {
 		rep.Outcome = report.Incomplete
 		rep.Reasons = append(reasons, "lock not written")
+		rep.ExitCode = 79
 		rep.Next = s.pinCmd(modeRecord, pruneFlag(s.prune))
 		if s.prune {
 			rep.Notes = append(rep.Notes, "nothing was pruned")

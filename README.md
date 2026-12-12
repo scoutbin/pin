@@ -107,7 +107,7 @@ Behaviour to know:
 
 - `audit` and `enforce` exit 125 before launching when the lock is missing or invalid, and name `pin record` as the next command.
 - `enforce` also exits 125 before launching when the lock does not list all of network, process and file in its `observed` header.
-- `record` writes nothing when the command fails, the run is interrupted, events are lost, a category is not observed or leftover processes had to be killed. pin exits with the command's code and says the lock was not written.
+- `record` writes nothing when the command fails, the run is interrupted, events are lost, a category is not observed or leftover processes had to be killed. pin says the lock was not written and exits 79.
 - `record` reports entries of packages that are no longer installed as stale. `--prune` removes them.
 - `approve` with no selection on a terminal lists each finding and asks. With no terminal, or with `--json`, it lists the findings, adds nothing and exits 2.
 - `approve` skips findings the lock already covers.
@@ -125,7 +125,7 @@ A run has one outcome: `clean`, `findings` (audit), `blocked` (enforce), `incomp
 | `2`                | Usage error, or `approve` could not proceed: no selection, unknown id or package, or a rejected report.                          |
 | `77`               | `enforce` blocked at least one action.                                                                                           |
 | `78`               | `audit --fail-on-findings` found behaviour outside the lock.                                                                     |
-| `79`               | `audit --fail-on-findings` ran with incomplete coverage.                                                                         |
+| `79`               | `audit --fail-on-findings` ran with incomplete coverage, or `record` wrote no lock.                                              |
 | `125`              | pin failed: unsupported platform, missing or invalid lock, Landlock unavailable for `enforce`, or a lock or report write failed. |
 | `126` / `127`      | The command is not executable / was not found.                                                                                   |
 

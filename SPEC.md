@@ -81,7 +81,7 @@ Behaviour:
 
 - Audit and enforce fail with `125` before launching if the lock is missing or invalid, and name `pin record` as the next command.
 - Record merges, add-only. It keeps hand-edited entries and patterns. Entries of packages no longer installed are reported as stale. `--prune` removes only those entries. Nothing else is ever removed.
-- Record writes nothing if any category was not observed, the run was interrupted, or the command failed. pin then exits with the command's code and says the lock was not written.
+- Record writes nothing if any category was not observed, the run was interrupted, or the command failed. pin then says the lock was not written and exits `79`.
 - Record reads the lock once before launching and writes from that copy after the command exits, through a temp file and rename. A lock that does not parse stops record before launch.
 - `pin approve` adds findings from a report:
   - Selection is `--all`, `--package <name>,...` or `--finding <id>,...` (comma-separated).
@@ -108,7 +108,7 @@ Behaviour:
 | `2`                | Usage error. The command did not run.                                                                                                        |
 | `77`               | Enforce blocked at least one action.                                                                                                         |
 | `78`               | Audit found findings and `--fail-on-findings` is set.                                                                                        |
-| `79`               | Outcome is `incomplete` and `--fail-on-findings` is set.                                                                                     |
+| `79`               | Outcome is `incomplete` and `--fail-on-findings` is set, or record wrote no lock.                                                            |
 | `125`              | pin failed: cannot observe, invalid lock, missing lock, Landlock unavailable for enforce, report or lock write failed, unsupported platform. |
 | `126` / `127`      | The command could not be executed / was not found.                                                                                           |
 
@@ -464,7 +464,7 @@ A bump that adds a callback and a `curl` start to one package shows as one hunk 
 - Given an existing lock and a command that now also deletes a folder, when `pin record` runs, then the diff shows only the added delete entry.
 - Given a bump of package `P` only, when the lock is updated, then only `P`'s entries change.
 - Given a hand-edited pattern, when `pin record` runs, then the pattern survives.
-- Given a command that fails, an interrupted run, or an unobserved category, when `pin record` runs, then the lock is not written and pin exits with the command's code and says so.
+- Given a command that fails, an interrupted run, or an unobserved category, when `pin record` runs, then the lock is not written, pin says so, and it exits `79`.
 - Given a package that is no longer installed, when `pin record` runs, then its entries are reported as stale, and removed only with `--prune`.
 - Given a recording on amd64 and one on arm64 of the same project, then the locks match.
 
