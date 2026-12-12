@@ -283,8 +283,10 @@ func TestUnknownParentCannotClaimAttribution(t *testing.T) {
 	}
 	// The middle subshell exits before the innermost one makes its first
 	// call, so the innermost one is first seen with a parent pin never saw.
+	// The explicit redirect keeps the shell from opening /dev/null for the
+	// background job, which would be a call made while the parent still lives.
 	const forge = "npm_package_name=pkg npm_lifecycle_event=install"
-	script := `exec 3<> ../../wait; ( ( read -t 0.6 -u 3 x; env ` + forge + ` false ) & ); env ` + forge + ` true; sleep 1`
+	script := `exec 3<> ../../wait; ( ( read -t 0.6 -u 3 x; env ` + forge + ` false ) <&3 & ); env ` + forge + ` true; sleep 1`
 	_, events, err := run(t, engine.Config{Argv: []string{bash, "-c", script}, Dir: pkg})
 	if err != nil {
 		t.Fatal(err)
