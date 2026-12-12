@@ -267,8 +267,26 @@ func (p *filePat) covers(o pattern) bool {
 	})
 }
 
+// literalMismatch reports whether the leading literal atoms of a and b differ,
+// so no string can match both.
+func literalMismatch(a, b []atom) bool {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i].star || b[i].star {
+			return false
+		}
+		if a[i].b != b[i].b {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *filePat) intersects(q *filePat) bool {
 	if p.root != q.root {
+		return false
+	}
+	if len(p.segs) > 0 && len(q.segs) > 0 && !p.segs[0].deep && !q.segs[0].deep &&
+		literalMismatch(p.segs[0].atoms, q.segs[0].atoms) {
 		return false
 	}
 	deepRest := func(s []segment) bool {
