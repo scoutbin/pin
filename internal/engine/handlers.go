@@ -105,12 +105,22 @@ func (c *call) resolve(o operand, raw string) (string, error) {
 }
 
 // canon resolves symlinks in the directory part of p, leaving the final name.
-func canon(p string) string {
+func (c *call) canon(p string) string {
 	dir, name := filepath.Split(p)
-	if d, err := filepath.EvalSymlinks(dir); err == nil {
-		return filepath.Join(d, name)
+	resolve := uint64(unix.RESOLVE_NO_MAGICLINKS)
+	if c.ownTask(p) {
+		resolve = 0
 	}
-	return p
+	fd, err := unix.Openat2(unix.AT_FDCWD, dir, &unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolve})
+	if err != nil {
+		return p
+	}
+	defer unix.Close(fd)
+	real := fdPath(fd)
+	if !filepath.IsAbs(real) || strings.HasSuffix(real, " (deleted)") || ownProc(real) {
+		return p
+	}
+	return filepath.Join(real, name)
 }
 
 func (c *call) fsPath(o operand) (string, bool) {
@@ -128,7 +138,7 @@ func (c *call) fsPath(o operand) (string, bool) {
 		c.degrade()
 		return "", false
 	}
-	return canon(p), true
+	return c.canon(p), true
 }
 
 // handleFS serves rename, unlink, link, symlink and truncate. The kernel runs

@@ -274,6 +274,21 @@ func TestShellEvents(t *testing.T) {
 			},
 		},
 		{
+			name:   "paths through a symlinked directory name the real directory",
+			script: `echo a > real/a; mv link/a link/b; mv link/b real/c; rm link/../link/c; true`,
+			setup: func(t *testing.T, dir string) {
+				mustWrite(t, dir+"/real/keep", "", 0o644)
+				mustSymlink(t, "real", dir+"/link")
+			},
+			wants: func(t *testing.T, dir string) []want {
+				return []want{
+					{Action: event.Move, Path: dir + "/real/a", Dest: dir + "/real/b", Exactly: 1},
+					{Action: event.Move, Path: dir + "/real/b", Dest: dir + "/real/c", Exactly: 1},
+					{Action: event.Delete, Path: dir + "/real/c", Exactly: 1},
+				}
+			},
+		},
+		{
 			name:   "links",
 			script: `echo a > a; ln -s a s; ln a h; true`,
 			wants: func(t *testing.T, dir string) []want {
