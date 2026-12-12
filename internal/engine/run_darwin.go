@@ -230,6 +230,7 @@ type logStream struct {
 	// below are written by the reader and read after ended is closed
 	lost     bool
 	garbled  bool
+	err      error // the reader's failure, if any
 	overload bool
 	tree     *tree
 }
@@ -297,6 +298,9 @@ func (s *logStream) read(out io.Reader, m markers, onEvent func(event.Event)) {
 			onEvent(ev)
 		}
 	}
+	if err := sc.Err(); err != nil {
+		s.err = fmt.Errorf("engine: reading the log stream: %w", err)
+	}
 }
 
 // attach returns once the stream delivers a marker, so that no report of the
@@ -310,6 +314,9 @@ func (s *logStream) attach(m markers) error {
 		case <-s.started:
 			return nil
 		case <-s.ended:
+			if s.err != nil {
+				return s.err
+			}
 			return errors.New("engine: log stream ended before the command started")
 		case <-timeout:
 			return errors.New("engine: log stream did not deliver the start marker")
@@ -335,7 +342,10 @@ func (s *logStream) drain(m markers, res *Result) bool {
 	default:
 		complete = false
 	}
-	if !complete {
+	switch {
+	case s.err != nil && !complete:
+		res.Notes = append(res.Notes, s.err.Error())
+	case !complete:
 		res.Notes = append(res.Notes, "the log stream did not deliver the end marker")
 	}
 	if s.lost {
