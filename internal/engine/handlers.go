@@ -105,22 +105,31 @@ func (c *call) resolve(o operand, raw string) (string, error) {
 }
 
 // canon resolves symlinks in the directory part of p, leaving the final name.
-func (c *call) canon(p string) string {
+// A directory that does not exist keeps p, as the call fails on its own. Any
+// other failure, such as a magic link, means the real path is unknown.
+func (c *call) canon(p string) (string, bool) {
 	dir, name := filepath.Split(p)
 	resolve := uint64(unix.RESOLVE_NO_MAGICLINKS)
 	if c.ownTask(p) {
 		resolve = 0
 	}
 	fd, err := unix.Openat2(unix.AT_FDCWD, dir, &unix.OpenHow{Flags: unix.O_PATH | unix.O_DIRECTORY | unix.O_CLOEXEC, Resolve: resolve})
-	if err != nil {
-		return p
+	switch errnoOf(err) {
+	case 0:
+	case unix.ENOENT, unix.ENOTDIR:
+		return p, true
+	default:
+		return "", false
 	}
 	defer unix.Close(fd)
 	real := fdPath(fd)
-	if !filepath.IsAbs(real) || strings.HasSuffix(real, " (deleted)") || ownProc(real) {
-		return p
+	if ownProc(real) {
+		return "", false
 	}
-	return filepath.Join(real, name)
+	if !filepath.IsAbs(real) || strings.HasSuffix(real, " (deleted)") {
+		return p, true
+	}
+	return filepath.Join(real, name), true
 }
 
 func (c *call) fsPath(o operand) (string, bool) {
@@ -138,7 +147,11 @@ func (c *call) fsPath(o operand) (string, bool) {
 		c.degrade()
 		return "", false
 	}
-	return c.canon(p), true
+	real, ok := c.canon(p)
+	if !ok {
+		c.degrade()
+	}
+	return real, ok
 }
 
 // handleFS serves rename, unlink, link, symlink and truncate. The kernel runs

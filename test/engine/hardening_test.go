@@ -598,3 +598,35 @@ func TestFailedSupervisorLoopEndsTheRun(t *testing.T) {
 		t.Errorf("coverage %+v, notes %v", res.Coverage, res.Notes)
 	}
 }
+
+func TestPathsThroughAMagicLinkAreNeverMisnamed(t *testing.T) {
+	testcases := []struct {
+		name     string
+		check    func(event.Event) bool
+		wantKept bool
+	}{
+		{name: "auditing", wantKept: false},
+		{name: "enforcing", check: allow, wantKept: true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := workdir(t)
+			mustWrite(t, dir+"/f", "x", 0o644)
+			mustSymlink(t, "/proc/self/root", dir+"/link")
+			cfg := shell(dir, "rm link"+dir+"/f; true")
+			cfg.Check = tc.check
+			res, events := runWithin(t, 20*time.Second, cfg)
+			if res.Lost == 0 {
+				t.Error("the unresolvable path was not counted as lost")
+			}
+			for _, ev := range events {
+				if strings.HasPrefix(ev.Path, dir+"/link") {
+					t.Errorf("event names the unresolved path %q", ev.Path)
+				}
+			}
+			if _, err := os.Stat(dir + "/f"); (err == nil) != tc.wantKept {
+				t.Errorf("f kept = %v, want %v", err == nil, tc.wantKept)
+			}
+		})
+	}
+}
