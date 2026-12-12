@@ -309,6 +309,7 @@ func (s *logStream) attach(m markers) error {
 	tick := time.NewTicker(attachRetry)
 	defer tick.Stop()
 	timeout := time.After(attachTimeout)
+	m.touch(m.start)
 	for {
 		select {
 		case <-s.started:
