@@ -35,7 +35,7 @@ func Commands(env spine.Env, deps Deps) []*cli.Command {
 	a := &app{env: env, deps: deps}
 	lock := cli.Flag{Name: "lock", Kind: cli.KindString, Default: defaultLock, Help: "Lock file; its directory is the workspace"}
 	rep := cli.Flag{Name: "report", Kind: cli.KindString, Help: "Write the JSON report to this file"}
-	command := cli.Arg{Name: "command", Variadic: true, Passthrough: true, Help: "Command to run; everything after its first word is passed to it"}
+	command := cli.Arg{Name: "command", Variadic: true, Passthrough: true, Help: "Command to run, after pin's flags; everything after its first word is passed to it"}
 	wrap := func(mode, summary string, extra ...cli.Flag) *cli.Command {
 		return &cli.Command{
 			Name:    mode,

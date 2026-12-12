@@ -137,7 +137,7 @@ func (s *session) load(lockAbs string) error {
 func (s *session) engineError(err error) error {
 	switch {
 	case errors.Is(err, engine.ErrUnsupported):
-		return s.fail(125, "unsupported platform: pin wraps commands on Linux (amd64, arm64) only", s.pinCmd(s.mode, nil))
+		return s.fail(125, "unsupported platform: pin wraps commands on Linux (amd64, arm64) and, experimentally, macOS", s.pinCmd(s.mode, nil))
 	case errors.Is(err, engine.ErrNotFound):
 		return s.fail(127, "command not found: "+report.Safe(s.argv[0]), s.pinCmd(s.mode, nil))
 	case errors.Is(err, engine.ErrNotExecutable):
