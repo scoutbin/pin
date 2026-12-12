@@ -262,6 +262,9 @@ func (c *call) procPath(p string) string {
 		return p
 	}
 	clean := path.Clean(p)
+	if !strings.HasPrefix(clean, "/proc/") && !strings.HasPrefix(clean, "/dev/") {
+		return p
+	}
 	tgid, tid := strconv.Itoa(c.t.tgid), strconv.Itoa(c.t.tid)
 	for _, a := range []struct{ from, to string }{
 		{"/proc/self/fd", "/proc/" + tid + "/fd"},
