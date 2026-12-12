@@ -2,6 +2,10 @@ package app_test
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -320,7 +324,13 @@ func marshal(t *testing.T, v any) string {
 func TestApproveRejectsAMissingReport(t *testing.T) {
 	h := newHarness(t)
 	h.lock(recorded)
-	if res := h.run("approve", "nope.json", "--all"); res.code != 2 || !strings.Contains(res.stderr, "report rejected: cannot read it: no such file or directory") {
+	_, err := os.Open(filepath.Join(t.TempDir(), "nope.json"))
+	var pe *fs.PathError
+	if !errors.As(err, &pe) {
+		t.Fatalf("open of a missing file: %v", err)
+	}
+	want := "report rejected: cannot read it: " + pe.Err.Error()
+	if res := h.run("approve", "nope.json", "--all"); res.code != 2 || !strings.Contains(res.stderr, want) {
 		t.Errorf("exit code %d, stderr %q", res.code, res.stderr)
 	}
 }
