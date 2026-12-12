@@ -320,7 +320,7 @@ func marshal(t *testing.T, v any) string {
 func TestApproveRejectsAMissingReport(t *testing.T) {
 	h := newHarness(t)
 	h.lock(recorded)
-	if res := h.run("approve", "nope.json", "--all"); res.code != 2 || !strings.Contains(res.stderr, "report rejected") {
+	if res := h.run("approve", "nope.json", "--all"); res.code != 2 || !strings.Contains(res.stderr, "report rejected: cannot read it: no such file or directory") {
 		t.Errorf("exit code %d, stderr %q", res.code, res.stderr)
 	}
 }

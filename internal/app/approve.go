@@ -133,7 +133,11 @@ func (a *app) approve(c *cli.Context) error {
 func readCandidates(path string) ([]candidate, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, errors.New("cannot read it")
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
+		return nil, fmt.Errorf("cannot read it: %w", err)
 	}
 	defer f.Close()
 	rep, err := report.Decode(io.LimitReader(f, maxReportBytes))
