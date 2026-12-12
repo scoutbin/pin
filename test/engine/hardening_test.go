@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -538,5 +539,62 @@ func TestOpenThatFailsOnItsOwnIsNotChecked(t *testing.T) {
 				t.Errorf("checked = %v, want %v", checked, tc.checked)
 			}
 		})
+	}
+}
+
+// replaceListener keeps the seccomp listener alive through a duplicate and puts
+// /dev/null on its descriptor number, which makes the supervisor's receive
+// fail. It returns the duplicate.
+func replaceListener(t *testing.T) int {
+	t.Helper()
+	ents, _ := os.ReadDir("/proc/self/fd")
+	for _, e := range ents {
+		fd, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		if l, _ := os.Readlink("/proc/self/fd/" + e.Name()); !strings.Contains(l, "seccomp") {
+			continue
+		}
+		keep, err := unix.FcntlInt(uintptr(fd), unix.F_DUPFD_CLOEXEC, 100)
+		null, err2 := unix.Open("/dev/null", unix.O_RDWR|unix.O_CLOEXEC, 0)
+		if err != nil || err2 != nil || unix.Dup3(null, fd, unix.O_CLOEXEC) != nil {
+			t.Errorf("cannot replace the listener: %v %v", err, err2)
+		}
+		unix.Close(null)
+		return keep
+	}
+	t.Error("no seccomp listener descriptor found")
+	return -1
+}
+
+func TestFailedSupervisorLoopEndsTheRun(t *testing.T) {
+	const limit = 15 * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	cfg := shell(workdir(t), `sleep 3; cat /dev/null; sleep 60`)
+	var once sync.Once
+	started, replaced := make(chan struct{}), make(chan int, 1)
+	cfg.OnEvent = func(event.Event) { once.Do(func() { close(started) }) }
+	go func() {
+		<-started
+		// The command is idle in its first sleep, so no handler is using the
+		// listener when it is replaced.
+		time.Sleep(time.Second)
+		replaced <- replaceListener(t)
+	}()
+	start := time.Now()
+	res, err := engine.Run(ctx, cfg)
+	if errors.Is(err, engine.ErrLandlock) {
+		t.Skipf("landlock unavailable: %v", err)
+	}
+	if keep := <-replaced; keep > 0 {
+		unix.Close(keep)
+	}
+	if err != nil || res.Interrupted || time.Since(start) > limit/2 {
+		t.Fatalf("err %v, interrupted %v after %v", err, res.Interrupted, time.Since(start))
+	}
+	if res.Coverage.File || res.Coverage.Process || res.Coverage.Network || !strings.Contains(strings.Join(res.Notes, ";"), "supervisor stopped early") {
+		t.Errorf("coverage %+v, notes %v", res.Coverage, res.Notes)
 	}
 }

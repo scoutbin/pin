@@ -132,6 +132,16 @@ func Run(ctx context.Context, c Config) (Result, error) {
 			return fail(err)
 		}
 	}
+	if sup != nil {
+		go func() {
+			// Calls trapped after the loop ended are never answered, so the
+			// command cannot finish on its own.
+			<-sup.done
+			if sup.loopErr != nil {
+				cmd.Process.Kill()
+			}
+		}()
+	}
 	cmd.Wait()
 	// A descendant holding the write end must not keep the read open.
 	statusR.SetReadDeadline(time.Now().Add(statusGrace))
