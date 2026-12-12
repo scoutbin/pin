@@ -83,6 +83,8 @@ func helperMain(args []string) int {
 	case "uring":
 		_, _, e := unix.Syscall(unix.SYS_IO_URING_SETUP, 8, 0, 0)
 		res["errno"] = errName(e)
+	case "bench":
+		benchHelper(rest[0], rest[1], rest[2])
 	default:
 		networkHelper(op, rest, res)
 	}
