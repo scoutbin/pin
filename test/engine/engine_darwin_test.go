@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -251,4 +252,62 @@ echo late > "$WORK/late.txt"
 		t.Errorf("exit code = %d", res.ExitCode)
 	}
 	assertEvents(t, events, []want{{Action: event.Write, Path: work + "/late.txt"}})
+}
+
+// namedShell copies the system shell under name, so the kernel log names the
+// process after it.
+func namedShell(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(workdir(t), name)
+	src, err := os.ReadFile("/bin/sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("/usr/bin/codesign", "-s", "-", "-f", path).CombinedOutput(); err != nil {
+		t.Fatalf("codesign: %v: %s", err, out)
+	}
+	return path
+}
+
+func TestRunAttributesHostileNames(t *testing.T) {
+	testcases := []struct {
+		name      string
+		process   string
+		file      string
+		ambiguous bool
+	}{
+		{"spaces", "a b  c", "d e", false},
+		{"allow in process name", "x allow y", "f", false},
+		{"pid-like process name", "p(1)", "f", false},
+		{"pid and allow in process name", "p(1) allow x", "f", false},
+		{"allow in file name", "p", "f allow y", false},
+		{"parentheses in file name", "p", "f(3) allow x", false},
+		{"report in process name", "p(1) allow file-write-data x", "f", true},
+		{"report in file name", "p", "f(3) allow file-write-create x", true},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			work := workdir(t)
+			target := filepath.Join(work, tc.file)
+			argv := []string{namedShell(t, tc.process), "-c", `: > "$1"`, "sh", target}
+			res, events, err := execute(t, argv, work, workdir(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wrote := slices.ContainsFunc(events, want{Action: event.Write, Path: target}.matches)
+			noted := slices.ContainsFunc(res.Notes, func(n string) bool { return strings.Contains(n, "ambiguously") })
+			if tc.ambiguous {
+				if res.Coverage.File || !noted {
+					t.Errorf("coverage = %+v, notes = %v, want incomplete with an ambiguity note", res.Coverage, res.Notes)
+				}
+				return
+			}
+			if !wrote || !res.Coverage.File || noted {
+				t.Errorf("wrote = %v, coverage = %+v, notes = %v", wrote, res.Coverage, res.Notes)
+			}
+		})
+	}
 }

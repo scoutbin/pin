@@ -229,6 +229,7 @@ type logStream struct {
 	ended    chan struct{} // closed when the reader has stopped
 	// below are written by the reader and read after ended is closed
 	lost     bool
+	garbled  bool
 	overload bool
 	tree     *tree
 }
@@ -262,6 +263,10 @@ func (s *logStream) read(out io.Reader, m markers, onEvent func(event.Event)) {
 		r, lost, ok := parseReport(sc.Bytes())
 		if lost {
 			s.lost = true
+			continue
+		}
+		if r.ambiguous {
+			s.garbled = true
 			continue
 		}
 		if !ok {
@@ -336,6 +341,10 @@ func (s *logStream) drain(m markers, res *Result) bool {
 	if s.lost {
 		complete = false
 		res.Notes = append(res.Notes, "the system dropped log messages")
+	}
+	if s.garbled {
+		complete = false
+		res.Notes = append(res.Notes, "a log message named its process or path ambiguously and was not attributed")
 	}
 	if s.overload {
 		complete = false

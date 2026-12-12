@@ -110,6 +110,9 @@ type report struct {
 	op   string
 	path string
 	sec  string // timestamp truncated to the second
+	// ambiguous marks a message that splits into process and operation in more
+	// than one way, which a process name or path can cause on purpose.
+	ambiguous bool
 }
 
 type logLine struct {
@@ -135,19 +138,50 @@ func parseReport(line []byte) (r report, lost, ok bool) {
 	if !found {
 		return r, false, false
 	}
-	who, what, found := strings.Cut(rest, " allow ")
-	if !found || !strings.HasSuffix(who, ")") {
-		return r, false, false
+	r, n := splitReport(rest)
+	if n == 0 {
+		return report{}, false, false
 	}
-	open := strings.LastIndexByte(who, '(')
-	pid, err := strconv.Atoi(who[open+1 : len(who)-1])
-	if open < 0 || err != nil {
-		return r, false, false
+	if n > 1 {
+		return report{ambiguous: true}, false, false
 	}
-	r.op, r.path, _ = strings.Cut(what, " ")
-	r.pid = pid
 	r.sec = l.Timestamp[:min(len(l.Timestamp), 19)]
 	return r, false, true
+}
+
+// splitReport splits `name(pid) allow op path`. The name and the path are
+// chosen by the program, so only a pid in parentheses followed by " allow "
+// and a reportable operation counts as the separator. n is the number of
+// such splits; r is only meaningful for n == 1.
+func splitReport(msg string) (r report, n int) {
+	const sep = " allow "
+	for off := 0; ; {
+		i := strings.Index(msg[off:], sep)
+		if i < 0 {
+			return r, n
+		}
+		i += off
+		off = i + 1
+		who, what := msg[:i], msg[i+len(sep):]
+		open := strings.LastIndexByte(who, '(')
+		if open < 0 || !strings.HasSuffix(who, ")") {
+			continue
+		}
+		digits := who[open+1 : len(who)-1]
+		pid, err := strconv.Atoi(digits)
+		op, path, _ := strings.Cut(what, " ")
+		if err != nil || digits[0] < '0' || digits[0] > '9' || !reportable(op) {
+			continue
+		}
+		r.pid, r.op, r.path = pid, op, path
+		n++
+	}
+}
+
+// reportable says whether op is one the profile makes the kernel report.
+func reportable(op string) bool {
+	return op == "file-read-data" || op == "process-fork" ||
+		strings.HasPrefix(op, "file-write") || strings.HasPrefix(op, "process-exec")
 }
 
 // proc is a process of the tree. A forked process that has not executed yet
