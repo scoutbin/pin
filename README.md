@@ -196,16 +196,16 @@ jobs:
 
 Inputs:
 
-| Input | Default | Meaning |
-| --- | --- | --- |
-| `run` | required | Command line to audit. It is split into words with shell quoting and expansion rules, but pin runs the command directly, so pipes, redirects and operators like && do not apply. Treat it like a run step and never put event data such as a pull request title in it. |
-| `working-directory` | `.` | Directory the command runs in. |
-| `lock` | `pin.lock` | Lock file, relative to `working-directory`. |
-| `fail-on-findings` | `false` | Fail the job on findings or an incomplete run. |
-| `version` | newest on `track` | Release tag to install. Overrides `track`. |
-| `track` | `stable` | `stable`, `alpha`, `beta` or `rc`. |
-| `token` | `github.token` | Posts the comment and looks up the release. The audited command never sees it. |
-| `author` | `github-actions[bot]` | Login whose comment is updated. Set it when another token posts. |
+| Input               | Default               | Meaning                                                                                                                                                                                                                                                                |
+| ------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `run`               | required              | Command line to audit. It is split into words with shell quoting and expansion rules, but pin runs the command directly, so pipes, redirects and operators like && do not apply. Treat it like a run step and never put event data such as a pull request title in it. |
+| `working-directory` | `.`                   | Directory the command runs in.                                                                                                                                                                                                                                         |
+| `lock`              | `pin.lock`            | Lock file, relative to `working-directory`.                                                                                                                                                                                                                            |
+| `fail-on-findings`  | `false`               | Fail the job on findings or an incomplete run.                                                                                                                                                                                                                         |
+| `version`           | newest on `track`     | Release tag to install. Overrides `track`.                                                                                                                                                                                                                             |
+| `track`             | `stable`              | `stable`, `alpha`, `beta` or `rc`.                                                                                                                                                                                                                                     |
+| `token`             | `github.token`        | Posts the comment and looks up the release. The audited command never sees it.                                                                                                                                                                                         |
+| `author`            | `github-actions[bot]` | Login whose comment is updated. Set it when another token posts.                                                                                                                                                                                                       |
 
 Outputs: `comment-id`, `action` (`created`, `updated`, `unchanged` or `skipped`), `exit-code` and `report`, the path of the JSON report. Upload the report as an artifact to approve findings later with `pin approve`.
 
