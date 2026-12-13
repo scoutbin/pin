@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.0.1-alpha.5 - 2026-12-13
+
+comment behaviour changes on pull requests
+
+- chore: format readme
+- feat: comment behaviour changes on pull requests
+- fix: compare the missing report error with the platform's message
+- fix: exit 79 when record writes no lock
+- fix: say pin's flags go before the command and that macOS is supported
+- fix: name the cause when the report cannot be read
+- fix: treat an unresolvable directory as a lost event instead of keeping the raw path
+- fix: touch the start marker at once when attaching
+- fix: sync the temp file before renaming it into place
+- fix: report a log stream read error instead of a missing end marker
+- fix: parse sandbox reports by pid and operation and flag ambiguous ones
+- fix: kill the command when the supervisor loop fails
+- fix: keep the unknown parent test from racing the middle subshell
+- chore: skip the pid alias table for paths outside proc and dev
+- chore: read exec pointers and strings a page at a time
+- chore: resolve directory symlinks with openat2 instead of lstat per component
+- chore: read task and stat from proc with raw reads
+- chore: compile and encode each lock entry once while parsing
+- chore: skip glob intersection on a first segment literal mismatch
+- chore: add benchmarks for the lock layer and the engine
+- fix: skip the lock mode test on windows
+- fix: bump spine for the shared zizmor config
+- chore: bump spine and run tests with the race detector
+- fix: accept run markers only from helper processes and keep lock file mode
+- chore: run ci through shared spine workflows with a ci-ok gate
+- fix: bump go to 1.27.5 and spine
+- chore: simplify with stdlib helpers and drop dead code
+- fix: keep signals off the thread that injects a descriptor
+
 ## v0.0.1-alpha.4 - 2026-12-05
 
 record the subcommand of started programs, lock version 2
