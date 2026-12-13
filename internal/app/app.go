@@ -49,7 +49,8 @@ func Commands(env spine.Env, deps Deps) []*cli.Command {
 		wrap(modeRecord, "Run a command and merge its behaviour into the lock",
 			cli.Flag{Name: "prune", Kind: cli.KindBool, Help: "Remove entries of packages that are no longer installed"}),
 		wrap(modeAudit, "Run a command and report behaviour outside the lock",
-			cli.Flag{Name: "fail-on-findings", Kind: cli.KindBool, Help: "Exit 78 on findings and 79 on an incomplete run"}),
+			cli.Flag{Name: "fail-on-findings", Kind: cli.KindBool, Help: "Exit 78 on findings and 79 on an incomplete run"},
+			cli.Flag{Name: "comment", Kind: cli.KindString, Help: "Write the behaviour changes as a pull request comment body to this file"}),
 		wrap(modeEnforce, "Run a command and block behaviour outside the lock"),
 		{
 			Name:    "approve",

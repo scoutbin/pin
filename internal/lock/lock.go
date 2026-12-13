@@ -61,6 +61,7 @@ type Lock struct {
 
 type compiled struct {
 	target, dest pattern
+	n            int // index in Lock.Entries
 }
 
 func canonicalObserved(in []event.Category) []event.Category {
@@ -302,8 +303,9 @@ func (l *Lock) Bytes() []byte {
 
 func (l *Lock) reindex() {
 	l.idx = make(map[string][]compiled, len(l.Entries))
-	for _, e := range l.Entries {
+	for i, e := range l.Entries {
 		if c, err := compileEntry(e); err == nil {
+			c.n = i
 			k := matchKey(e)
 			l.idx[k] = append(l.idx[k], c)
 		}
@@ -325,6 +327,30 @@ func (l *Lock) Covers(e Entry) bool {
 	return false
 }
 
+// Mark is Covers that visits every entry: it sets hit[i] for each entry i
+// that allows e.
+func (l *Lock) Mark(e Entry, hit []bool) bool {
+	c, err := compileEntry(e)
+	if err != nil {
+		return false
+	}
+	covered := false
+	for _, x := range l.idx[matchKey(e)] {
+		if x.covers(c) {
+			hit[x.n], covered = true, true
+		}
+	}
+	return covered
+}
+
+// SameSubject reports whether a and b do the same action on the same target
+// and destination, as written in the lock.
+func SameSubject(a, b Entry) bool {
+	ta, da := encTargets(a)
+	tb, db := encTargets(b)
+	return a.Action == b.Action && ta == tb && da == db
+}
+
 // Add appends e unless an entry already covers it or e is invalid.
 func (l *Lock) Add(e Entry) bool {
 	c, err := compileEntry(e)
@@ -332,6 +358,7 @@ func (l *Lock) Add(e Entry) bool {
 		return false
 	}
 	e.Sensitive = Sensitive(e)
+	c.n = len(l.Entries)
 	l.Entries = append(l.Entries, e)
 	if l.idx == nil {
 		l.idx = map[string][]compiled{}
@@ -540,6 +567,7 @@ func Parse(r io.Reader) (*Lock, error) {
 	sort.SliceStable(parsed, func(i, j int) bool { return parsed[i].k.less(parsed[j].k) })
 	l.idx = make(map[string][]compiled, len(parsed))
 	for _, p := range parsed {
+		p.c.n = len(l.Entries)
 		l.Entries = append(l.Entries, p.e)
 		m := joinMatchKey(p.k.pkg, p.k.phase, p.e.Action, p.k.chain)
 		l.idx[m] = append(l.idx[m], p.c)

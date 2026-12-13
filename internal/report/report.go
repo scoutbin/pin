@@ -36,8 +36,16 @@ type Finding struct {
 	Approve   string   `json:"approve"`
 }
 
+// Update pairs a finding with the lock line it replaces.
+type Update struct {
+	ID  string `json:"id"`
+	Was string `json:"was"`
+}
+
 // Report is the outcome of one wrapped run. Added and Stale are lock lines
-// of a record run, Notes are remarks that do not change the outcome.
+// of a record run, Notes are remarks that do not change the outcome. Removed
+// are the lock lines an audit did not see, Updated the findings that replace
+// a lock line; an updated finding is still in Findings.
 type Report struct {
 	Schema   string    `json:"schema"`
 	Mode     string    `json:"mode"`
@@ -49,6 +57,8 @@ type Report struct {
 	Findings []Finding `json:"findings"`
 	Added    []string  `json:"added,omitempty"`
 	Stale    []string  `json:"stale,omitempty"`
+	Removed  []string  `json:"removed,omitempty"`
+	Updated  []Update  `json:"updated,omitempty"`
 	Notes    []string  `json:"notes,omitempty"`
 }
 

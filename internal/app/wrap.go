@@ -34,6 +34,7 @@ const (
 type session struct {
 	*app
 	mode, lockRel, reportPath string
+	commentPath               string
 	argv                      []string
 	failOnFindings, prune     bool
 	jsonOut, color            bool
@@ -43,6 +44,7 @@ type session struct {
 	orig     []byte
 	found    []lock.Entry
 	seen     map[string]bool
+	hit      []bool // audit: lock entries that covered an event
 	added    []lock.Entry
 	unusable int
 }
@@ -58,6 +60,7 @@ func (a *app) wrap(mode string, c *cli.Context) error {
 		s.prune = c.Bool("prune")
 	case modeAudit:
 		s.failOnFindings = c.Bool("fail-on-findings")
+		s.commentPath = c.String("comment")
 	}
 	if len(s.argv) == 0 {
 		return &cli.UsageError{Kind: cli.MissingArgs, Msg: "missing command\nrun: " + s.pinCmd(mode, nil) + " <command...>"}
@@ -97,6 +100,9 @@ func (s *session) run() error {
 
 	if failed := s.load(lockAbs); failed != nil {
 		return failed
+	}
+	if s.mode == modeAudit {
+		s.hit = make([]bool, len(s.lk.Entries))
 	}
 	cfg := engine.Config{Argv: s.argv, Env: os.Environ(), Dir: cwd, OnEvent: s.onEvent, SensitiveFiles: lock.SensitiveFileTargets()}
 	if s.mode == modeEnforce {
@@ -186,7 +192,11 @@ func (s *session) judge(ev event.Event) (e lock.Entry, relevant, covered bool) {
 	if e.Action == event.Read && !e.Sensitive {
 		return e, false, false
 	}
-	return e, true, s.lk.Covers(literal) || s.lk.Covers(e)
+	if s.hit == nil {
+		return e, true, s.lk.Covers(literal) || s.lk.Covers(e)
+	}
+	byLiteral, byEntry := s.lk.Mark(literal, s.hit), s.lk.Mark(e, s.hit)
+	return e, true, byLiteral || byEntry
 }
 
 // allowed is the enforce check. A UDP connect to a TCP-listed destination is
@@ -281,12 +291,16 @@ func runReasons(res engine.Result) []string {
 
 func (s *session) compared(res engine.Result) error {
 	reasons := runReasons(res)
+	trusted := len(reasons) == 0
 	if s.mode == modeAudit {
 		for _, c := range unobserved(s.lk) {
 			reasons = append(reasons, c+" is not observed by the lock and was not compared")
 		}
 	}
 	rep := report.Report{Mode: s.mode, Findings: s.findings(), Reasons: reasons, ExitCode: res.ExitCode}
+	if s.mode == modeAudit {
+		rep.Removed, rep.Updated = s.diff(rep.Findings, trusted)
+	}
 	switch {
 	case s.mode == modeEnforce && len(rep.Findings) > 0:
 		rep.Outcome, rep.ExitCode = report.Blocked, 77
@@ -337,6 +351,44 @@ func (s *session) findings() []report.Finding {
 		out = append(out, f)
 	}
 	return report.SortedBySensitivity(out)
+}
+
+// diff finds what the lock holds that the run did not do. A removed entry
+// needs a run whose coverage can be trusted and a category the lock observes.
+// A finding that does the same on the same target as such an entry is an
+// update of it, not new and not a removal.
+func (s *session) diff(findings []report.Finding, trusted bool) (removed []string, updated []report.Update) {
+	if !trusted {
+		return nil, nil
+	}
+	var gone []lock.Entry
+	for i, e := range s.lk.Entries {
+		if !s.hit[i] && slices.Contains(s.lk.Observed, e.Action.Category()) {
+			gone = append(gone, e)
+		}
+	}
+	found := slices.Clone(s.found)
+	lock.SortEntries(found)
+	was := map[string]string{}
+	for _, e := range found {
+		if i := slices.IndexFunc(gone, func(g lock.Entry) bool { return lock.SameSubject(e, g) }); i >= 0 {
+			was[lock.ID(e)] = lock.Line(gone[i])
+			gone = slices.Delete(gone, i, i+1)
+		}
+	}
+	for _, f := range findings {
+		if line, ok := was[f.ID]; ok {
+			updated = append(updated, report.Update{ID: f.ID, Was: line})
+		}
+	}
+	for _, sensitive := range []bool{true, false} {
+		for _, e := range gone {
+			if lock.Sensitive(e) == sensitive {
+				removed = append(removed, lock.Line(e))
+			}
+		}
+	}
+	return removed, updated
 }
 
 func (s *session) recorded(res engine.Result, lockAbs string) error {
@@ -403,10 +455,14 @@ func (s *session) fail(code int, reason, next string) error {
 	return s.finish(report.Report{Mode: s.mode, Outcome: report.Error, Reasons: []string{reason}, ExitCode: code, Next: next})
 }
 
-// finish writes the report file, the job summary and the stderr output, in
+// finish writes the report file, the comment file, the job summary and the stderr output, in
 // that order, and returns the exit code.
 func (s *session) finish(rep report.Report) error {
 	rep.Schema, rep.Lock = report.Schema, s.lockRel
+	var comment bytes.Buffer
+	if s.commentPath != "" && rep.Outcome != report.Error {
+		report.Comment(&comment, rep)
+	}
 	if rep.Reasons == nil {
 		rep.Reasons = []string{}
 	}
@@ -419,11 +475,10 @@ func (s *session) finish(rep report.Report) error {
 		if err == nil {
 			err = writeFile(s.reportPath, buf.Bytes())
 		}
-		if err != nil {
-			rep.Outcome, rep.ExitCode = report.Error, 125
-			rep.Reasons = append(rep.Reasons, "cannot write the report: "+report.Safe(err.Error()))
-			rep.Next = s.pinCmd(s.mode, nil)
-		}
+		s.writeFailed(&rep, "report", err)
+	}
+	if comment.Len() > 0 {
+		s.writeFailed(&rep, "comment", writeFile(s.commentPath, comment.Bytes()))
 	}
 	if path, ok := s.env.LookupEnv("GITHUB_STEP_SUMMARY"); ok && path != "" {
 		if err := appendSummary(path, rep); err != nil {
@@ -439,6 +494,16 @@ func (s *session) finish(rep report.Report) error {
 		return nil
 	}
 	return &cli.ExitError{Code: rep.ExitCode}
+}
+
+// writeFailed turns a failed output write into an error report.
+func (s *session) writeFailed(rep *report.Report, what string, err error) {
+	if err == nil {
+		return
+	}
+	rep.Outcome, rep.ExitCode = report.Error, 125
+	rep.Reasons = append(rep.Reasons, "cannot write the "+what+": "+report.Safe(err.Error()))
+	rep.Next = s.pinCmd(s.mode, nil)
 }
 
 func appendSummary(path string, rep report.Report) error {

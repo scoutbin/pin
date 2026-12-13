@@ -94,6 +94,7 @@ Flags:
 | `--report <file>`     | record, audit, enforce          | Write the JSON report to this file.                                                               |
 | `--prune`             | record                          | Remove entries of packages that are no longer installed. Nothing else is ever removed.            |
 | `--fail-on-findings`  | audit                           | Exit 78 on findings and 79 on an incomplete run.                                                  |
+| `--comment <file>`    | audit                           | Write the behaviour changes as a Markdown pull request comment body to this file.                 |
 | `--all`               | approve                         | Select every finding.                                                                             |
 | `--package <names>`   | approve                         | Select the findings of these packages, comma-separated.                                           |
 | `--finding <ids>`     | approve                         | Select these finding ids, comma-separated.                                                        |
@@ -175,11 +176,56 @@ Inputs:
 
 Outputs: `version` and `path`.
 
+## Pull request comment
+
+One step installs pin, runs your command under `pin audit` and posts the behaviour changes as a single comment on the pull request. The comment is updated in place on every push.
+
+```yaml
+on: pull_request
+permissions: { contents: read, pull-requests: write }
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@<sha>
+        with: { persist-credentials: false }
+      - uses: scoutbin/pin/comment@<sha>
+        with:
+          run: npm ci
+```
+
+Inputs:
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `run` | required | Command line to audit. It is split into words with shell quoting and expansion rules, but pin runs the command directly, so pipes, redirects and operators like && do not apply. Treat it like a run step and never put event data such as a pull request title in it. |
+| `working-directory` | `.` | Directory the command runs in. |
+| `lock` | `pin.lock` | Lock file, relative to `working-directory`. |
+| `fail-on-findings` | `false` | Fail the job on findings or an incomplete run. |
+| `version` | newest on `track` | Release tag to install. Overrides `track`. |
+| `track` | `stable` | `stable`, `alpha`, `beta` or `rc`. |
+| `token` | `github.token` | Posts the comment and looks up the release. The audited command never sees it. |
+| `author` | `github-actions[bot]` | Login whose comment is updated. Set it when another token posts. |
+
+Outputs: `comment-id`, `action` (`created`, `updated`, `unchanged` or `skipped`), `exit-code` and `report`, the path of the JSON report. Upload the report as an artifact to approve findings later with `pin approve`.
+
+What the comment lists:
+
+- New: behaviour that is not in `pin.lock`.
+- Updated: the same action and target, now attributed to a different package, phase or chain.
+- Removed: a lock entry that a complete run did not see. A cache that skipped the step can cause this too.
+
+Behaviour:
+
+- Linux runners and the `pull_request` event only. `pull_request_target` is rejected because it gives a write token to a workflow that handles untrusted code.
+- On pull requests from forks the token is read-only, so no comment is posted and `action` is `skipped`. pin still adds its summary to the job.
+- The comment is posted before the job fails. With `fail-on-findings` the job ends non-zero after the comment is up, and it also ends non-zero when the audited command fails.
+
 ## AI agents and automation
 
 - Gate on the exit code and read the report file. Do not parse terminal text.
 - `--json` makes pin write exactly one JSON object to stderr when a wrapping command ends. stdout is untouched, so the wrapped command's stdout stays clean. `pin approve --json` writes its single result object (`pin-approve/0`) to stdout instead.
-- The report schema is `pin-report/0` and is experimental. It holds `mode`, `lock`, `outcome`, `reasons`, `exit_code`, `findings` and, when relevant, `next`, `added`, `stale` and `notes`. Each finding has `id`, `line`, `category`, `sensitive`, `package`, `phase`, `chain` and `approve`, a ready `pin approve` command for that finding. Findings list sensitive ones first.
+- The report schema is `pin-report/0` and is experimental. It holds `mode`, `lock`, `outcome`, `reasons`, `exit_code`, `findings` and, when relevant, `next`, `added`, `stale`, `notes`, `removed` and `updated`. Each finding has `id`, `line`, `category`, `sensitive`, `package`, `phase`, `chain` and `approve`, a ready `pin approve` command for that finding. Findings list sensitive ones first. An audit lists in `removed` the lock lines its run did not see, and in `updated` the findings (`id`, `was`) that replace a lock line with the same action and target; it leaves both out when the run's coverage cannot be trusted.
 - Every error ends with a `run:` line holding the next command to run, also in the report as `next`.
 - `pin approve` never runs anything. It treats the report as untrusted input, rejects it on any invalid finding, recomputes sensitivity itself and writes only to the lock named by `--lock`. Sensitive findings need `--include-sensitive`, even with `--all`.
 

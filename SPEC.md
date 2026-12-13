@@ -65,6 +65,7 @@ Flags:
 | `--lock <path>`                                                      | all                    | Lock file. Default `pin.lock` in the current directory. The workspace is the lock file's directory. |
 | `--report <file>`                                                    | record, audit, enforce | Write the JSON report (schema `pin-report/0`, experimental).                                        |
 | `--fail-on-findings`                                                 | audit                  | Exit `78` on findings and `79` on an incomplete run.                                                |
+| `--comment <file>`                                                   | audit                  | Write the behaviour changes as a Markdown pull request comment body to this file.                   |
 | `--prune`                                                            | record                 | Remove entries of packages that are no longer installed.                                            |
 | `--all`, `--package <name>`, `--finding <id>`, `--include-sensitive` | approve                | Selection (below).                                                                                  |
 
@@ -131,7 +132,7 @@ The report file (`--report`) is JSON. Per finding:
 | `chain`     | Array of programs.                              |
 | `approve`   | A ready `pin approve` command for this finding. |
 
-The report also holds `outcome`, `reasons` and the exit code. Findings are sorted sensitive first, then by lock key. Docs state that agents gate on the exit code and read the report file, and never parse terminal text.
+The report also holds `outcome`, `reasons` and the exit code. An audit adds `removed`, the lock lines its run did not see in a category the lock observes, and `updated`, pairs of a finding `id` and the lock line `was` it replaces (same action, target and destination, other package, phase or chain). Neither is set when the run's coverage cannot be trusted. An updated finding stays a finding. Findings are sorted sensitive first, then by lock key. Docs state that agents gate on the exit code and read the report file, and never parse terminal text.
 
 ## 4. What pin.lock captures
 

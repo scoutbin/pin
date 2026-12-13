@@ -1,0 +1,86 @@
+name: Comment the pin audit
+description: "Installs pin, runs a command under pin audit and posts the behaviour changes on the pull request as one comment that is updated in place. Linux runners only. Only the pull_request event is supported."
+author: "scoutbin"
+
+inputs:
+  run:
+    description: Command line to audit, like npm ci. It is split into words with shell quoting and expansion rules, but pin runs the command directly, so pipes, redirects and operators like && do not apply. Treat it like a run step and never put event data such as a pull request title in it.
+    required: true
+  working-directory:
+    description: Directory the command runs in.
+    required: false
+    default: "."
+  lock:
+    description: Lock file, relative to working-directory.
+    required: false
+    default: pin.lock
+  fail-on-findings:
+    description: Fail the job when there are findings or the run is incomplete, after the comment is posted.
+    required: false
+    default: "false"
+  version:
+    description: Release tag to install, like v0.1.1. Takes precedence over track.
+    required: false
+    default: ""
+  track:
+    description: stable, alpha, beta or rc.
+    required: false
+    default: stable
+  token:
+    description: GitHub token that posts the comment and looks up the release. It is passed to gh and the installer only, never to the audited command.
+    required: false
+    default: ${{ github.token }}
+  author:
+    description: Login whose comment is updated. Set it when a token other than the default one posts the comment.
+    required: false
+    default: github-actions[bot]
+
+outputs:
+  comment-id:
+    description: Id of the created or updated comment. Empty when the comment is skipped.
+    value: ${{ steps.comment.outputs.comment-id }}
+  action:
+    description: created, updated, unchanged or skipped.
+    value: ${{ steps.comment.outputs.action }}
+  exit-code:
+    description: Exit status of pin audit.
+    value: ${{ steps.comment.outputs.exit-code }}
+  report:
+    description: Path of the JSON report, for upload as an artifact and for pin approve.
+    value: ${{ steps.comment.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install pin
+      shell: bash
+      run: |
+        set -euo pipefail
+        [ "$RUNNER_OS" = Linux ] || { echo "::error::scoutbin/pin/comment supports Linux runners only"; exit 1; }
+        dir="$RUNNER_TEMP/pin/bin"
+        PIN_INSTALL_DIR=$dir PATH="$dir:$PATH" sh "$ACTION_PATH/../install.sh"
+        version=$("$dir/pin" version | awk 'NR == 1 { print $2 }')
+        [[ $version =~ ^v[0-9] ]] || { echo "::error::unexpected version output from $dir/pin"; exit 1; }
+        printf '%s\n' "$dir" >> "$GITHUB_PATH"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PIN_VERSION: ${{ inputs.version }}
+        PIN_TRACK: ${{ inputs.track }}
+        PIN_GITHUB_TOKEN: ${{ inputs.token }}
+        PIN_NO_MODIFY_PATH: "1"
+    - name: Audit and comment
+      id: comment
+      shell: bash
+      run: bash "$ACTION_PATH/comment.sh"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        EVENT_NAME: ${{ github.event_name }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        INPUT_RUN: ${{ inputs.run }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_LOCK: ${{ inputs.lock }}
+        INPUT_FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_AUTHOR: ${{ inputs.author }}
