@@ -1,0 +1,17 @@
+name: pin comment demo
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  pin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: scoutbin/pin/comment@aa2c725f873441b1d58368a95e19a0f955c68ba6 # v0.0.1-alpha.5
+        with:
+          run: sh demo.sh
+          working-directory: demo/comment
+          version: v0.0.1-alpha.5
